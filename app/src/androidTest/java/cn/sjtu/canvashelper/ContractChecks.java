@@ -51,7 +51,7 @@ public final class ContractChecks extends Instrumentation {
                 int before=requests.size();
                 try{api.submit(2,5,Collections.singletonList(new Canvas.Pick(Uri.fromFile(file),"invalid.exe","text/plain",1)),getTargetContext().getContentResolver());
                     throw new AssertionError("Unsupported extension accepted");}catch(IOException expected){require(requests.size()==before+1,"Invalid upload started");}
-                result.putString("stream","\nPASS network reminders, pagination, multipart, cross-host credentials, confirmation, 201 and 303 receipts, DOCX preview, extension validation\n");
+                result.putString("stream","\nPASS network reminders, pagination, multipart, cross-host credentials, confirmation, 201 and 303 receipts, DOCX routing, extension validation\n");
             }finally{file.delete();}
             finish(Activity.RESULT_OK,result);
         }catch(Throwable t){result.putString("stream","\nFAIL "+t);finish(Activity.RESULT_CANCELED,result);}
@@ -76,7 +76,8 @@ public final class ContractChecks extends Instrumentation {
                 zip.write("<w:document xmlns:w='urn:word'><w:p><w:t>示例正文</w:t></w:p></w:document>".getBytes(UTF_8));
                 zip.closeEntry();
             }
-            require("示例正文".equals(OfficeText.read(file,"docx")),"Word reading view");
+            PreviewFormat doc=PreviewFormat.of("attachment","application/octet-stream").inspect(file);
+            require(doc.kind==PreviewFormat.Kind.OFFICE && "docx".equals(doc.extension),"Word preview routing");
         }finally{file.delete();}
     }
     static void require(boolean condition,String message){if(!condition)throw new AssertionError(message);}

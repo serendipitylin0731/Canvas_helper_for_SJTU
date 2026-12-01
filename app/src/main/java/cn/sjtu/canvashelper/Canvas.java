@@ -97,6 +97,18 @@ final class Canvas {
     }
     JSONObject object(String path) throws Exception { return (JSONObject)get(path,false); }
 
+    String verifyUser() throws Exception {
+        HttpURLConnection h=authenticated(new URL(API+"users/self/profile"));
+        h.setConnectTimeout(5000);
+        h.setReadTimeout(7000);
+        try {
+            check(h);
+            try(InputStream in=h.getInputStream()) {
+                return new JSONObject(read(in,1024*1024)).getString("id");
+            }
+        } finally { h.disconnect(); }
+    }
+
     private JSONObject post(String path, JSONObject body) throws Exception {
         HttpURLConnection h=authenticated(new URL(API+path));
         try {

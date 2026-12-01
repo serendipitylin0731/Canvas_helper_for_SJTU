@@ -17,7 +17,7 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew :app:assembleDebug :app:lintDebug
-      - run: node --test tests/*.test.js
+      - run: node --test --test-concurrency=1 tests/*.test.js
       - uses: actions/upload-artifact@v4
         with:
           name: Canvas-Helper-debug

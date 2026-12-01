@@ -1,0 +1,6 @@
+OpenDocument.core 7.10.0 — JavaScript and WebAssembly distribution
+Copyright OpenDocument.core contributors. Distributed under the Mozilla Public License, version 2.0 (see LICENSE).
+The files index.js, odr-core.mjs and odr-core.wasm are unmodified files from @opendocument/odr-core 7.10.0.
+Corresponding source: https://github.com/opendocument-app/OpenDocument.core/tree/v7.10.0
+Package: https://registry.npmjs.org/@opendocument/odr-core/-/odr-core-7.10.0.tgz
+Package SHA-512 (base64): pbgZrSPIQ4jn30dwxw8dZsI+6LOAkmgnhNZiFebpcn+MhHB9uECMXXEdEzCExTuXt7JDEGwgoh5KZsKugbDLLA==

@@ -40,3 +40,16 @@ test('2026 public holiday substitution crosses teaching weeks',()=>{
   assert.equal(M.eventsForWeek(rows,{},'2026-09-14')[0].date,'2026-09-20');
   assert.equal(M.eventsForWeek(rows,{},'2026-10-02').length,0);
 });
+
+test('assignment grades use earned points followed by possible points',()=>{
+  const format=(score,possible,grade,grading_type)=>M.assignmentScore({points_possible:possible,grading_type,submission:{score,grade}});
+  assert.equal(format(96,100,'A','letter_grade'),'96/100');
+  assert.equal(format(48,50,'96%','percent'),'48/50');
+  assert.equal(format(0,100,'0'),'0/100');
+  assert.equal(format(1.25,0,'1.25'),'1.25/0');
+  assert.equal(format(12.5,null,'12.5'),'12.5');
+  assert.equal(format(null,25,'12.50','points'),'12.5/25');
+  assert.equal(format(null,50,'96%','percent'),'96%');
+  assert.equal(format(null,100,undefined),'未评分');
+  assert.equal(M.assignmentScore({points_possible:100,submission:{excused:true}}),'已免交');
+});

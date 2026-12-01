@@ -77,7 +77,7 @@ final class AcademicEntry {
         }
     }
 
-    private static List<String> readCookies(HttpURLConnection connection) {
+    static List<String> readCookies(HttpURLConnection connection) {
         List<String> cookies = new ArrayList<>();
         for (Map.Entry<String,List<String>> header : connection.getHeaderFields().entrySet()) {
             if ("Set-Cookie".equalsIgnoreCase(header.getKey()) && header.getValue() != null) {
@@ -89,7 +89,7 @@ final class AcademicEntry {
         return Collections.unmodifiableList(cookies);
     }
 
-    private static URI destination(URI current, String location, boolean allowCallback) throws IOException {
+    static URI destination(URI current, String location, boolean allowCallback) throws IOException {
         if (location == null || location.trim().isEmpty()) throw new IOException("学校入口缺少登录地址");
         URI target;
         try {

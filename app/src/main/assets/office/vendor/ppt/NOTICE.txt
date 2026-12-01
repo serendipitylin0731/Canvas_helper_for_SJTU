@@ -1,0 +1,5 @@
+@web-ppt/core 0.8.0 (MIT), source: https://github.com/unStone/web-ppt
+Its core, geometry, parser, ZIP and comment-export browser modules are unmodified copies from:
+https://registry.npmjs.org/@web-ppt/core/-/core-0.8.0.tgz
+Package SHA-512 (base64): ypG3yf+guKEUm0T0l41w1GV+UWXXyCuDN7vwyurtG+dXAbrQiSdS88gGTNx0C/d5y/GkG3SLQxPhWJgJQHMRtQ==
+The ZIP module includes fflate (MIT). See LICENSE-fflate.

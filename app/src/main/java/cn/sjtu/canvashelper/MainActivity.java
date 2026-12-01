@@ -17,9 +17,10 @@ import java.net.URL;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public final class MainActivity extends Activity {
-    private WebView web;
+    private volatile WebView web;
     private final Map<Long,Recordings> recordings=new ConcurrentHashMap<>();
     private FrameLayout frame;
     private final ExecutorService io=Executors.newFixedThreadPool(4);
@@ -27,7 +28,13 @@ public final class MainActivity extends Activity {
     private final AtomicBoolean submitting=new AtomicBoolean();
     private String pending="",notice="";
     private volatile boolean ready;
-    private int pickerCall=-1, academicCall=-1, notificationCall=-1;
+    private volatile boolean verified;
+    private boolean visible;
+    private final Object accountLock=new Object();
+    private final AtomicInteger academicEpoch=new AtomicInteger();
+    private String manualAcademicOwner="";
+    private int pickerCall=-1, notificationCall=-1;
+    private volatile int academicCall=-1;
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -38,6 +45,7 @@ public final class MainActivity extends Activity {
         ReminderJob.schedule(this);
     }
     private void initWeb(){
+        verified=false;
         web=new WebView(this);
         frame.addView(web);
         Screen.bars(this,frame);
@@ -115,7 +123,8 @@ public final class MainActivity extends Activity {
     private void reply(int call,Object value,Exception error){replyTo(web,call,value,error);}
     private JSONObject state() throws JSONException{
         var p=Vault.prefs(this);
-        return new JSONObject().put("connected",p.contains("secret")).put("user",p.getString("user",""))
+        return new JSONObject().put("connected",verified && p.contains("secret")).put("hasSaved",p.contains("secret"))
+            .put("user",p.getString("user",""))
             .put("theme",p.getString("theme","system")).put("dark",Screen.dark(this))
             .put("remind",p.getBoolean("remind",false)).put("notifications",getSystemService(NotificationManager.class).areNotificationsEnabled());
     }
@@ -137,16 +146,35 @@ public final class MainActivity extends Activity {
                 JSONObject a=new JSONObject(args); Object result;
                 switch(op){
                     case "state": result=state();break;
-                    case "ready":runOnUiThread(()->{if(owner==web){ready=true;signal();}});result=true;break;
+                    case "ready":runOnUiThread(()->{if(owner==web){ready=true;signal();pageVisibility();}});result=true;break;
+                    case "resumeLogin":
                     case "login":{
-                        if(Vault.prefs(MainActivity.this).contains("secret"))throw new IOException("请先退出当前账号");
-                        String token=a.getString("token").trim();
-                        JSONObject profile=new Canvas(token).object("users/self/profile");
-                        Vault.save(MainActivity.this,token,profile.getString("id"));result=state();break;
+                        synchronized(accountLock){
+                            boolean resume="resumeLogin".equals(op);
+                            String token=resume?Vault.token(MainActivity.this):a.getString("token").trim();
+                            String user=new Canvas(token).verifyUser();
+                            if(owner!=web || isDestroyed())return;
+                            String previous=Vault.prefs(MainActivity.this).getString("user","");
+                            if(!previous.isEmpty() && !previous.equals(user))throw new IOException("请先移除已保存账号，再连接其他账号");
+                            if(!resume){
+                                if(previous.isEmpty()){
+                                    academicEpoch.incrementAndGet();
+                                    CookieManager jar=CookieManager.getInstance();
+                                    boolean unbound=jar.getCookie(Academic.SITE+"/jaccountlogin")!=null
+                                        || jar.getCookie("https://jaccount.sjtu.edu.cn/jaccount/jalogin")!=null
+                                        || jar.getCookie("https://jaccount.sjtu.edu.cn/oauth2/authorize")!=null;
+                                    Vault.prefs(MainActivity.this).edit().putBoolean("academicNeedsLink",unbound).apply();
+                                }
+                                Vault.save(MainActivity.this,token,user);
+                            }
+                            verified=true;result=state();
+                        }
+                        break;
                     }
                     case "logout":{
                         if(submitting.get())throw new IOException("文件正在提交，请稍候");
-                        Vault.prefs(MainActivity.this).edit().clear().commit();picked.clear();recordings.clear();
+                        synchronized(accountLock){academicEpoch.incrementAndGet();verified=false;Vault.prefs(MainActivity.this).edit().clear().commit();}
+                        picked.clear();recordings.clear();
                         getSharedPreferences("notified",MODE_PRIVATE).edit().clear().apply();
                         getSystemService(NotificationManager.class).cancelAll();ReminderJob.schedule(MainActivity.this);
                         File[] previews=getCacheDir().listFiles((dir,name)->name.startsWith("preview-") && name.endsWith(".tmp"));
@@ -212,12 +240,30 @@ public final class MainActivity extends Activity {
                         runOnUiThread(()->{
                             if(owner!=web || isDestroyed())return;
                             if(academicCall!=-1){reply(call,null,new IOException("教务登录已打开"));return;}
+                            academicEpoch.incrementAndGet();
+                            manualAcademicOwner=Vault.prefs(MainActivity.this).getString("user","");
                             academicCall=call;
                             startActivityForResult(new Intent(MainActivity.this,AcademicLoginActivity.class).putExtra("kind",kind),32);
                         });
                         return;
                     }
-                    case "academicSession":result=Academic.hasSession(a.optString("kind","schedule"));break;
+                    case "resumeAcademic":{
+                        var prefs=Vault.prefs(MainActivity.this);
+                        String scope=prefs.getString("user","");
+                        result=null;
+                        if(academicCall==-1 && !prefs.getBoolean("academicNeedsLink",false)){
+                            int attempt=academicEpoch.get();
+                            java.util.function.BooleanSupplier current=()->owner==web && !isDestroyed() && academicCall==-1
+                                && attempt==academicEpoch.get() && scope.equals(prefs.getString("user",""));
+                            try{
+                                JSONObject data=Academic.resume(WebSettings.getDefaultUserAgent(MainActivity.this),current);
+                                if(current.getAsBoolean())result=data;
+                            }catch(Exception unavailable){ /* Keep the main page usable when school SSO needs interaction. */ }
+                        }
+                        break;
+                    }
+                    case "academicSession":result=!Vault.prefs(MainActivity.this).getBoolean("academicNeedsLink",false)
+                            && Academic.hasSession(a.optString("kind","schedule"));break;
                     case "scores":result=Academic.grades();break;
                     case "lessons":result=Academic.lessons(a.getInt("year"),a.getInt("part"));break;
                     case "files":result=files();break;
@@ -253,12 +299,21 @@ public final class MainActivity extends Activity {
         super.onActivityResult(request,result,data);
         if(request==31){if(result==RESULT_OK && data!=null)collect(data);
             try{reply(pickerCall,files(),null);}catch(Exception e){reply(pickerCall,null,e);}}
-        if(request==32){int call=academicCall;academicCall=-1;if(call!=-1)reply(call,result==RESULT_OK,null);}
+        if(request==32){
+            int call=academicCall;academicCall=-1;
+            var prefs=Vault.prefs(this);
+            boolean ok=result==RESULT_OK && manualAcademicOwner.equals(prefs.getString("user",""));
+            if(ok && call!=-1)prefs.edit().remove("academicNeedsLink").apply();
+            if(call!=-1)reply(call,ok,null);
+        }
     }
     @Override public void onConfigurationChanged(Configuration config){
         super.onConfigurationChanged(config);Screen.bars(this,frame);
         if(ready)web.evaluateJavascript("window.systemTheme("+Screen.dark(this)+")",null);
     }
+    private void pageVisibility(){if(ready && web!=null)web.evaluateJavascript("window.appVisibility && window.appVisibility("+visible+")",null);}
+    @Override protected void onResume(){super.onResume();visible=true;pageVisibility();}
+    @Override protected void onPause(){visible=false;pageVisibility();super.onPause();}
     @Override public void onBackPressed(){if(web==null){finish();return;}web.evaluateJavascript("window.back && window.back()",r->{if(!"true".equals(r))finish();});}
     @Override protected void onDestroy(){ready=false;if(web!=null){web.removeJavascriptInterface("Device");web.destroy();web=null;}io.shutdown();super.onDestroy();}
 }

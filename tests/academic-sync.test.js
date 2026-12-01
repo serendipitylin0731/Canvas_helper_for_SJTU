@@ -11,7 +11,7 @@ const source = fs.readFileSync(path.join(__dirname, '../app/src/main/assets/app.
 function student(request, listCourses = async () => ({ courses: [] })) {
   const values = new Map();
   const context = vm.createContext({
-    Model, window: {}, document: { querySelector: () => null }, setInterval() {},
+    Model, window: {}, document: { querySelector: () => null, addEventListener() {} }, setInterval() {},
     Device: { invoke() {} }, request, listCourses,
     localStorage: {
       getItem: key => values.get(key) ?? null,

@@ -69,11 +69,22 @@ const Model = (() => {
     return events.sort((a,b)=>a.date.localeCompare(b.date)||a.sort-b.sort);
   }
   function distinct(rows){return [...new Map(rows.map(c=>[String(c.id),c])).values()];}
+  function assignmentScore(assignment){
+    const submission=assignment.submission||{};
+    if(submission.excused)return '已免交';
+    if(assignment.grading_type==='not_graded')return '不计分';
+    const number=value=>value!=null && String(value).trim()!=='' && Number.isFinite(Number(value));
+    const grade=String(submission.grade??'').trim();
+    const points=number(submission.score)?submission.score:
+      ((!assignment.grading_type || assignment.grading_type==='points') && number(grade)?grade:null);
+    if(points==null)return grade||'未评分';
+    return number(assignment.points_possible)?Number(points)+'/'+Number(assignment.points_possible):String(Number(points));
+  }
   function todoRows(rows){
     return rows.map(row=>({a:row.assignment||{},c:row.course_id,name:row.context_name||'课程',url:row.html_url,
       title:row.assignment?.name||row.title||'控制面板事项',due:row.assignment?.due_at||row.due_at||null}))
       .sort((a,b)=>(Date.parse(a.due)||Infinity)-(Date.parse(b.due)||Infinity));
   }
-  return {dateKey,add,monday,weekday,starts,termKey,termName,weeks,due,eventsForWeek,distinct,todoRows,dateFmt};
+  return {dateKey,add,monday,weekday,starts,termKey,termName,weeks,due,eventsForWeek,distinct,todoRows,dateFmt,assignmentScore};
 })();
 if(typeof module!=='undefined')module.exports=Model;
