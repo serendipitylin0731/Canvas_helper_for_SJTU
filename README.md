@@ -39,13 +39,15 @@ node --test tests/*.test.js
 
 调试 APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。GitHub Actions 在推送和拉取请求时执行上述检查并保存 APK。
 
-在独立测试设备上运行文件提交协议测试。测试 APK 使用本地模拟响应，覆盖分页、multipart 上传、跨域鉴权、201 和 303 确认、提交回执、扩展名检查和 Word 阅读视图。
+在独立测试设备上运行文件提交协议测试。测试 APK 验证系统提醒任务注册，并使用本地模拟响应覆盖分页、multipart 上传、跨域鉴权、201 和 303 确认、提交回执、扩展名检查和 Word 阅读视图。
 
 ```sh
 ./gradlew :app:assembleDebugAndroidTest
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell am instrument -w cn.sjtu.canvashelper.test/cn.sjtu.canvashelper.ContractChecks
+# 从独立测试 App 分享一份文本附件，验证接收和选作业页面
+adb shell am start -n cn.sjtu.canvashelper.test/cn.sjtu.canvashelper.ShareFixture
 ```
 
 [Canvas 文件上传协议](https://developerdocs.instructure.com/services/canvas/basics/file.file_uploads) · [作业提交 API](https://developerdocs.instructure.com/services/canvas/resources/submissions)

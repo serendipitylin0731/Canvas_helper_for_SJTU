@@ -23,6 +23,7 @@ public final class ContractChecks extends Instrumentation {
                     FixtureConnection f=new FixtureConnection(url,uploadStatus);requests.add(f);return f;
                 }
             }:null);
+            checkJobPermission();
             Canvas api=new Canvas("fixture-token");
             require(api.list("courses").length()==2,"Missing page two");
             File file=File.createTempFile("canvas-check",".txt",getTargetContext().getCacheDir());
@@ -44,10 +45,22 @@ public final class ContractChecks extends Instrumentation {
                 int before=requests.size();
                 try{api.submit(2,5,Collections.singletonList(new Canvas.Pick(Uri.fromFile(file),"invalid.exe","text/plain",1)),getTargetContext().getContentResolver());
                     throw new AssertionError("Unsupported extension accepted");}catch(IOException expected){require(requests.size()==before+1,"Invalid upload started");}
-                result.putString("stream","\nPASS pagination, multipart, cross-host credentials, confirmation, 201 and 303 receipts, DOCX preview, extension validation\n");
+                result.putString("stream","\nPASS network reminders, pagination, multipart, cross-host credentials, confirmation, 201 and 303 receipts, DOCX preview, extension validation\n");
             }finally{file.delete();}
             finish(Activity.RESULT_OK,result);
         }catch(Throwable t){result.putString("stream","\nFAIL "+t);finish(Activity.RESULT_CANCELED,result);}
+    }
+    private void checkJobPermission() {
+        android.content.Context context=getTargetContext();
+        android.app.job.JobScheduler jobs=context.getSystemService(android.app.job.JobScheduler.class);
+        // A connectivity constraint also requires ACCESS_NETWORK_STATE when targeting API 34+.
+        int jobId=8901;
+        try{
+            int result=jobs.schedule(new android.app.job.JobInfo.Builder(jobId,
+                new android.content.ComponentName(context,ReminderJob.class))
+                .setRequiredNetworkType(android.app.job.JobInfo.NETWORK_TYPE_ANY).setMinimumLatency(3600000).build());
+            require(result==android.app.job.JobScheduler.RESULT_SUCCESS,"Network reminder job registration");
+        }finally{jobs.cancel(jobId);}
     }
     private void checkDocument() throws Exception {
         File file=File.createTempFile("reading-check",".docx",getTargetContext().getCacheDir());
