@@ -10,7 +10,6 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 /** Read-only queries in the student's own, separately authenticated teaching portal session. */
 final class Academic {
     static final String SITE="https://i.sjtu.edu.cn";
-    static final String LOGIN=SITE+"/jaccountlogin";
     static final String SCORE="/cjcx/cjcx_cxDgXscj.html?doType=query&gnmkdm=N305005";
     static final String LESSON="/kbcx/xskbcx_cxXsKb.html?gnmkdm=N2151";
 
@@ -47,15 +46,20 @@ final class Academic {
             h.setRequestProperty("X-Requested-With","XMLHttpRequest");
             try(OutputStream out=h.getOutputStream()){ out.write(body.getBytes(UTF_8)); }
             int status=h.getResponseCode();
-            for(var entry:h.getHeaderFields().entrySet())
-                if("Set-Cookie".equalsIgnoreCase(entry.getKey()))for(String value:entry.getValue())
-                    CookieManager.getInstance().setCookie(SITE+path,value);
             if(expired(status,h.getHeaderField("sessionstatus")))throw new LoginRequired();
             Canvas.check(h);
             try(InputStream in=h.getInputStream()) {
                 String text=Canvas.read(in,8*1024*1024);
                 if(text.contains("/jaccountlogin") || text.contains("login_slogin.html"))throw new LoginRequired();
-                return new JSONObject(text);
+                JSONObject result=new JSONObject(text);
+                // A check started before the OAuth callback must never restore an older session.
+                CookieManager jar=CookieManager.getInstance();
+                if(cookie.equals(jar.getCookie(SITE+path))){
+                    for(var entry:h.getHeaderFields().entrySet())
+                        if("Set-Cookie".equalsIgnoreCase(entry.getKey()))for(String value:entry.getValue())
+                            jar.setCookie(SITE+path,value);
+                }
+                return result;
             }
             catch(JSONException e) { throw new IOException("教务网未返回查询结果，请检查 jAccount 登录状态"); }
         } finally { h.disconnect(); }
