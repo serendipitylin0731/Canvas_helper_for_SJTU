@@ -1,0 +1,51 @@
+# Canvas Helper
+
+上海交通大学学生使用的 Android 客户端。首页汇总交大 Canvas 控制面板待办与当天排课，底部可以切换课程、周课表和成绩。支持 Android 8.0 及以上版本，建议使用已更新的 Android System WebView。
+
+[下载安装包](https://github.com/serendipitylin0731/Canvas_helper_for_SJTU/releases/latest) · [交大 Canvas](https://oc.sjtu.edu.cn/) · [教学信息服务网](https://i.sjtu.edu.cn/)
+
+## 首次使用
+
+1. 在交大 Canvas 的「账户 → 设置」生成个人访问密钥，打开 App 后粘贴并连接。
+2. 如需作业提醒，保留登录页的提醒选项，并允许系统通知。App 在截止前 24 小时和 1 小时两个时段检查未提交作业，同一截止时间的同一时段只提醒一次。Android 大约每 30 分钟安排一次联网检查，省电模式和网络状态会影响送达时间。
+3. 在「课表 → 同步教务课表」打开学校的 jAccount 登录页。完成登录后点「完成登录」，App 会读取本科教学信息服务网的排课，将各学期合并到日期轴。正式成绩可在「成绩 → 教务成绩」单独同步。
+
+## 日常操作
+
+- **待办** 显示课程、作业标题和截止时间。72 小时以外显示日期和时刻，24 至 72 小时显示剩余小时，24 小时以内显示剩余分钟。点击可查看作业说明、附件和提交记录。
+- **课程** 可切换进行中和全部课程。每门课程列出有日期和无日期的作业、可访问的文件、课程视频文件，以及老师开放的课堂录播工具。
+- **在线阅读与下载** 可逐页查看 PDF、预览图片、读取文本、Word、PowerPoint 和 Excel 的 Open XML 文档。Office 阅读视图显示文字和表格内容；复杂图表和原始版式可下载原件查看。其他格式会打开 Canvas 原件页。视频文件可在线播放或下载，校方录播播放器中的下载由课程权限决定。
+- **作业提交** 在开放文件提交的作业里选择一个或多个文件，也可以从图库、文件管理器或支持系统分享的微信、QQ 版本分享给 Canvas Helper。选择课程和作业，核对文件后确认提交。聊天应用若仅提供内部转发，可先保存到文件库。
+- **课表** 用上一周、下一周或日期选择器跨学期浏览。轻触某一天可单独查看，轻触课程可查看教师、地点、教学班和节次。尚未同步教务时，页面仍可显示教师发布的 Canvas 课程日历事件。
+- **成绩** Canvas 评分按学期汇总，可点击查看各项作业得分。教务成绩使用独立的本科教务登录态，显示教务网已经发布的课程成绩及学分。
+- **外观与账户** 设置提供跟随系统、浅色和深色三种模式。退出会清除本机账号、教务缓存和网页登录状态。
+
+## 课表日期
+
+应用优先使用教务返回的第一周日期，并内置 2024–2025、2025–2026 学年和 2026–2027 秋季学期的校历起点。教务仅返回周次且缺少起点的学期，可在「教学校历与学期起点」补录第一周周一。2026 年校级放假和调课安排已纳入常规本科课表。个别课程临时调课及独立校区安排以学院通知为准。[交大历年校历](https://jwc.sjtu.edu.cn/jxxl/lnxl.htm) · [2026 年放假及调课通知](https://www.sjtu.edu.cn/tg/20251126/217243.html)
+
+## 数据与权限
+
+Canvas 密钥经 Android Keystore 加密后保存在设备上。应用直接请求学校和学校返回的文件存储地址，存储服务收不到 Canvas 密钥。学生在学校网页内完成教务认证。设备只在选择文件和保存下载时使用系统授予的文件访问权限。构建过程无需学生密钥。仓库忽略本地 `.env`、签名密钥和构建产物。
+
+## 构建与测试
+
+使用 JDK 17、Android SDK Platform 35 和项目自带的 Gradle Wrapper。
+
+```sh
+./gradlew :app:assembleDebug :app:lintDebug
+node --test tests/*.test.js
+```
+
+调试 APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。GitHub Actions 在推送和拉取请求时执行上述检查并保存 APK。
+
+在独立测试设备上运行文件提交协议测试。测试 APK 使用本地模拟响应，覆盖分页、multipart 上传、跨域鉴权、201 和 303 确认、提交回执、扩展名检查和 Word 阅读视图。
+
+```sh
+./gradlew :app:assembleDebugAndroidTest
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell am instrument -w cn.sjtu.canvashelper.test/cn.sjtu.canvashelper.ContractChecks
+```
+
+[Canvas 文件上传协议](https://developerdocs.instructure.com/services/canvas/basics/file.file_uploads) · [作业提交 API](https://developerdocs.instructure.com/services/canvas/resources/submissions)

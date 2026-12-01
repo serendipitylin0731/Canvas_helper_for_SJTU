@@ -1,0 +1,507 @@
+'use strict';
+const M=Model, main=document.querySelector('#main'), topBar=document.querySelector('#top'), nav=document.querySelector('#tabs');
+const iconPaths={
+  book:'M3 4c3.4-.6 6.4.4 9 2.6C14.6 4.4 17.6 3.4 21 4v14c-3.4-.6-6.4.5-9 2.8C9.4 18.5 6.4 17.4 3 18Zm9 2.6v14M6.4 8.4l2.3 1.1m6.6 0 2.3-1.1',
+  home:'m3 10 9-7 9 7v10h-6v-6H9v6H3z',calendar:'M4 6h16v15H4zM4 10h16M8 3v5m8-5v5m-9 6h3m3 0h3',
+  grades:'M5 3h11l3 3v15H5zM8 16v-3m4 3V9m4 7v-5',settings:'M3 7h5m5 0h8M3 17h10m5 0h3M10.5 4.5a2.5 2.5 0 1 0 .01 0zm5 10a2.5 2.5 0 1 0 .01 0z',
+  clock:'M12 3a9 9 0 1 0 .01 0zM12 7v5l3 2',next:'m9 5 7 7-7 7',back:'m15 5-7 7 7 7',refresh:'M20 10a8 8 0 1 0-.7 6M20 4v6h-6',
+  file:'M5 3h9l5 5v13H5zM14 3v6h5M8 13h8M8 16h6',film:'M3 5h18v14H3zM10 9l5 3-5 3z',pin:'M12 21s7-7 7-12a7 7 0 1 0-14 0c0 5 7 12 7 12zm0-15a3 3 0 1 0 .01 0z',
+  arrow:'M4 12h15m-6-6 6 6-6 6',external:'M14 4h6v6m0-6-9 9M10 5H5v14h14v-5',upload:'M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5'
+};
+let state={}, stack=[{page:'home'}], seq=0, version=0, incomingRoute='', toastTimer;
+let courses=[], cache=new Map(), sharedFiles=[];
+const waiting=new Map();
+const current=()=>stack[stack.length-1];
+const tabs=[['home','首页','home'],['courses','课程','book'],['schedule','课表','calendar'],['grades','成绩','grades']];
+function el(tag,cls,text){
+  const node=document.createElement(tag);if(cls)node.className=cls;if(text!=null)node.textContent=text;return node;
+}
+function icon(name){
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),p=document.createElementNS(svg.namespaceURI,'path');
+  svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');p.setAttribute('d',iconPaths[name]||iconPaths.file);svg.append(p);return svg;
+}
+function button(label,fn,cls='btn'){
+  const b=el('button',cls,label);b.type='button';
+  b.addEventListener('click',()=>Promise.resolve().then(fn).catch(e=>toast(e.message)));return b;
+}
+function ib(label,symbol,fn){const b=button('',fn,'icon-btn');b.setAttribute('aria-label',label);b.append(icon(symbol));return b;}
+function toast(msg){const t=document.querySelector('#toast');t.textContent=msg;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.textContent='',4500);}
+function call(op,args={}){
+  return new Promise((resolve,reject)=>{const id=++seq;waiting.set(id,{resolve,reject});Device.invoke(id,op,JSON.stringify(args));});
+}
+window.reply=(id,val,err)=>{const cb=waiting.get(id);if(!cb)return;waiting.delete(id);err?cb.reject(Error(err)):cb.resolve(val);};
+function memo(key,load){
+  if(!cache.has(key)){
+    const promise=load().catch(e=>{if(cache.get(key)===promise)cache.delete(key);throw e;});
+    cache.set(key,promise);
+  }
+  return cache.get(key);
+}
+function api(path,list=true){return memo((list?'L':'O')+path,()=>call('api',{path,list}));}
+function stored(k,fallback){try{return JSON.parse(localStorage.getItem('u'+state.user+k))??fallback;}catch(e){return fallback;}}
+function save(k,v){localStorage.setItem('u'+state.user+k,JSON.stringify(v));}
+function apply(s){state=s;document.documentElement.classList.toggle('dark',s.dark);}
+window.systemTheme=dark=>{if(state.theme==='system'){state.dark=dark;document.documentElement.classList.toggle('dark',dark);}};
+function go(page,props={}){stack.push({page,...props});render();}
+function root(page){stack=[{page}];render();}
+window.back=()=>{
+  const dialog=document.querySelector('#confirm');
+  if(dialog.open){dialog.close();return true;}
+  if(stack.length>1){stack.pop();render();return true;}
+  if(current().page!=='home'){root('home');return true;}return false;
+};
+function pressed(b,on){b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));}
+function segments(host,choices,value,change){
+  const bar=el('div','seg');
+  choices.forEach(([key,label])=>{const b=button(label,()=>change(key),'');pressed(b,key===value);bar.append(b);});host.append(bar);
+}
+function heading(host,title,kicker){const m=el('div','mast');if(kicker)m.append(el('p','',kicker));m.append(el('h1','',title));host.append(m);}
+function section(host,title,count,link,fn){
+  const h=el('div','group-head'),l=el('div','group-title');l.append(el('h2','',title));
+  if(count!=null)l.append(el('span','count',count));h.append(l);if(link)h.append(button(link,fn,'text-btn'));host.append(h);
+}
+function empty(host,msg,label,fn){const d=el('div','empty');d.append(el('p','',msg));if(label)d.append(button(label,fn,'text-btn'));host.append(d);}
+function loading(host,fn){
+  const zone=el('div');host.append(zone);
+  async function run(){
+    zone.replaceChildren(el('div','loading','正在读取…'));const ticket=version;
+    try{const paint=await fn();if(ticket!==version || !zone.isConnected)return;zone.replaceChildren();paint(zone);}
+    catch(e){if(!zone.isConnected||ticket!==version)return;const err=el('div','error');err.append(el('p','',e.message),button('重试',run,'text-btn'));zone.replaceChildren(err);}
+  }run();return zone;
+}
+function infoRow(host,title,sub,glyph,fn){
+  const row=button('',fn,'item');if(glyph)row.append(icon(glyph));
+  const body=el('div');body.append(el('h3','',title));if(sub)body.append(el('small','',sub));row.append(body,icon('next'));host.append(row);
+}
+function ask(title,body,yes){
+  const d=document.querySelector('#confirm');if(d.open)d.close();
+  d.querySelector('h2').textContent=title;d.querySelector('.dialog-body').textContent=body;
+  return new Promise(resolve=>{
+    let chosen=false;
+    const foot=d.querySelector('footer');foot.replaceChildren(button('取消',()=>d.close()),button(yes,()=>{chosen=true;d.close();},'btn primary'));
+    d.addEventListener('close',()=>resolve(chosen),{once:true});d.showModal();
+  });
+}
+function render(){
+  version++;const r=current();main.replaceChildren();topBar.replaceChildren();nav.replaceChildren();window.scrollTo(0,0);
+  if(stack.length>1 && state.connected){const b=button('',()=>window.back(),'back');b.append(icon('back'),el('span','','返回'));topBar.append(b);}
+  else {const brand=el('div','brand'),mark=el('span','brand-mark');mark.append(icon('book'));brand.append(mark,el('span','','Canvas Helper'));topBar.append(brand);}
+  if(state.connected){
+    const a=el('div','line');
+    a.append(ib('刷新','refresh',()=>{cache.clear();render();}),ib('设置','settings',()=>{if(r.page!=='settings')go('settings');}));
+    topBar.append(a);
+    for(const [key,label,symbol] of tabs){
+      const b=button('',()=>root(key),'');const on=stack[0].page===key;b.classList.toggle('active',on);if(on)b.setAttribute('aria-current','page');
+      const span=el('span','tab-icon');span.append(icon(symbol));b.append(span,el('span','',label));nav.append(b);
+    }
+  }
+  if(!state.connected){login();return;}
+  const views={home,courses:courseList,course:coursePage,assignment:assignmentPage,schedule,grades,gradeDetail,settings,lesson:lessonPage,share:sharePage,anchors:anchorPage};
+  (views[r.page]||home)(r);
+}
+function login(){
+  heading(main,'连接 Canvas','上海交通大学');
+  const box=el('form','login-card'),label=el('label','','个人访问密钥');label.htmlFor='token';
+  const input=el('input','field');input.id='token';input.type='password';input.autocomplete='off';input.spellcheck=false;input.placeholder='粘贴 Canvas 访问密钥';
+  const submit=el('button','btn primary wide','连接账号');submit.type='submit';
+  const status=el('p','half-note');status.setAttribute('role','alert');
+  const remind=el('label','login-remind'),check=el('input');check.type='checkbox';check.checked=true;remind.append(check,el('span','','提醒我即将截止的作业'));
+  box.append(label,input,el('p','hint','在 Canvas 的「账户 → 设置」中生成访问密钥。密钥将加密保存在这台设备上。'),remind,submit,status);
+  box.addEventListener('submit',async e=>{
+    e.preventDefault();if(!input.value.trim()){status.textContent='请输入访问密钥';return;}
+    submit.disabled=true;submit.textContent='正在验证…';status.textContent='';
+    try{apply(await call('login',{token:input.value}));input.value='';render();handleIncoming();if(check.checked){apply(await call('remind',{on:true}));if(!state.remind)toast('可在设置中开启截止提醒');}}
+    catch(err){status.textContent=err.message;}finally{submit.disabled=false;submit.textContent='连接账号';}
+  });
+  main.append(box,button('打开 Canvas 账户设置',()=>openWeb('https://oc.sjtu.edu.cn/profile/settings','Canvas 账户设置'),'text-btn'));
+}
+const courseQuery='include[]=term&include[]=teachers&include[]=total_scores';
+async function allCourses(){
+  const [all,active,past]=await Promise.all([api('courses?'+courseQuery),api('courses?enrollment_state=active&'+courseQuery),api('courses?enrollment_state=completed&'+courseQuery)]);
+  courses=M.distinct([...active,...all,...past]).filter(c=>c.name);
+  return {courses,active:new Set(active.map(c=>c.id))};
+}
+const courseName=c=>courses.find(x=>x.id===Number(c))?.name||'课程';
+const teachers=c=>(c.teachers||[]).map(t=>t.display_name||t.name).filter(Boolean).join('、');
+const exact=t=>t?new Date(t).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'long',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'未设截止日期';
+function chip(t){
+  const d=M.due(t),b=el('span','chip '+d.tone);b.dataset.due=t||'';b.append(icon('clock'),el('span','',d.label));return b;
+}
+function taskCard(host,item){
+  const b=button('',()=>item.a.id&&item.c?go('assignment',{c:item.c,a:item.a.id}):openWeb(item.url,item.title),'task');
+  b.append(el('div','meta',item.name),el('h3','',item.title),chip(item.due));host.append(b);
+}
+function home(){
+  const today=M.dateKey(),d=new Date(today+'T12:00:00+08:00');
+  heading(main,'今日概览',d.toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai',month:'long',day:'numeric',weekday:'long'}));
+  loading(main,async()=>{const tasks=M.todoRows(await api('users/self/todo'));return host=>{
+    section(host,'近期待办',tasks.length);if(!tasks.length)empty(host,'控制面板暂时没有待办事项。');tasks.forEach(t=>taskCard(host,t));
+  };});
+  section(main,'今日课表',null,'查看本周',()=>root('schedule'));
+  lessonSection(main,today,false);
+}
+function courseList(r){
+  heading(main,'我的课程','Canvas 课程');
+  const mode=r.mode||'active';
+  segments(main,[['active','进行中'],['all','全部课程']],mode,x=>{r.mode=x;render();});
+  loading(main,async()=>{const {courses,active}=await allCourses();return host=>{
+    const shown=courses.filter(c=>mode==='all'||active.has(c.id));
+    if(!shown.length)empty(host,'当前没有可查看的课程。');
+    for(const [label,rows] of groups(shown,c=>c.term?.name||'其他课程')){
+      section(host,label,rows.length);rows.forEach(c=>{
+        const b=button('',()=>go('course',{c:c.id}),'course'), tile=el('span','tile');tile.append(icon('book'));
+        const txt=el('div');txt.append(el('h3','',c.name),el('small','',teachers(c)||c.course_code||'课程详情'));b.append(tile,txt);host.append(b);
+      });
+    }
+  };});
+}
+function groups(rows,key){
+  const m=new Map();
+  rows.forEach(r=>{const k=key(r);if(!m.has(k))m.set(k,[]);m.get(k).push(r);});
+  return [...m].sort(([a],[b])=>b.localeCompare(a,'zh-CN',{numeric:true}));
+}
+function coursePage(r){
+  const c=courses.find(x=>x.id===Number(r.c));
+  heading(main,c?.name||'课程详情',c?.term?.name||'Canvas 课程');
+  if(c && teachers(c))main.append(el('p','half-note','授课教师 · '+teachers(c)));
+  const tab=r.tab||'assignments';
+  segments(main,[['assignments','作业'],['files','文件'],['video','课程视频']],tab,t=>{r.tab=t;render();});
+  const prefix='courses/'+r.c;
+  if(tab==='assignments'){
+    loading(main,async()=>{
+      const rows=await api(prefix+'/assignments?include[]=submission');
+      return host=>{
+        if(!rows.length)empty(host,'本课程尚未发布作业。');
+        for(const [title,items] of [['未设截止日期',rows.filter(a=>!a.due_at)],['有截止日期',rows.filter(a=>a.due_at).sort((a,b)=>Date.parse(b.due_at)-Date.parse(a.due_at))]]){
+          if(!items.length)continue;section(host,title,items.length);items.forEach(a=>taskCard(host,{a,c:r.c,name:a.submission?.submitted_at?'已提交':courseName(r.c),title:a.name,due:a.due_at}));
+        }
+      };
+    });return;
+  }
+  if(tab==='video'){
+    loading(main,async()=>{const ts=await api(prefix+'/tabs');return host=>{
+      const video=ts.filter(t=>/视频|录播|直播|classin|recording|lecture capture|panopto/i.test(t.label||''));
+      section(host,'课堂录播',video.length);
+      if(!video.length)empty(host,'本课程未开放课堂录播入口。');
+      const box=el('div','box');host.append(box);video.forEach(t=>infoRow(box,t.label,'进入课程播放器','film',()=>{
+        const tool=/^context_external_tool_(\d+)$/.exec(t.id);
+        return tool?call('videoTool',{course:r.c,tool:Number(tool[1]),name:t.label}):openWeb(t.html_url,t.label);
+      }));
+    };});
+  }
+  loading(main,async()=>{
+    const rows=(await api(prefix+'/files')).filter(f=>!f.hidden_for_user);
+    const shown=tab==='video'?rows.filter(f=>f['content-type']?.startsWith('video/')||/\.(mp4|m4v|mov|webm|mkv|avi)$/i.test(f.display_name)):rows;
+    return host=>{
+      section(host,tab==='video'?'视频文件':'课程文件',shown.length);
+      if(!shown.length)empty(host,'本课程没有可访问的'+(tab==='video'?'视频文件。':'文件。'));
+      const box=el('div','box');host.append(box);shown.forEach(f=>infoRow(box,f.display_name,[size(f.size),f.locked_for_user?'已锁定':'预览与下载'].filter(Boolean).join(' · '),tab==='video'?'film':'file',()=>openFile(r.c,f.id)));
+    };
+  });
+  if(tab==='video'){
+    loading(main,async()=>{
+      const modules=await api(prefix+'/modules?include[]=items');
+      const matches=[];
+      for(const mod of modules){
+        const items=mod.items && mod.items.length>=mod.items_count ? mod.items : await api(prefix+'/modules/'+mod.id+'/items');
+        for(const item of items){
+          const link=item.external_url||item.html_url;
+          if(!link || !['ExternalUrl','ExternalTool','Page','File'].includes(item.type))continue;
+          if(/视频|录像|录播|回放|微课|recording|video|lecture capture/i.test(item.title||'') || /\.(mp4|m4v|webm)([?#]|$)|\/videos?\/|bilibili\.com|panopto\./i.test(link))
+            matches.push({item,mod:mod.name,link});
+        }
+      }
+      return host=>{
+        if(!matches.length)return;
+        section(host,'教学单元中的视频',matches.length);const box=el('div','box');host.append(box);
+        for(const {item,mod,link} of matches)infoRow(box,item.title,mod,'film',()=>item.type==='File'?openFile(r.c,item.content_id):openWeb(link,item.title));
+      };
+    });
+  }
+
+}
+function size(n){return n==null||n<0?'':n<1024?n+' B':n<1048576?(n/1024).toFixed(0)+' KB':(n/1048576).toFixed(1)+' MB';}
+function openFile(c,id){return call('file',{course:Number(c),id:Number(id)});}
+function openWeb(address,name){
+  const url=new URL(address,'https://oc.sjtu.edu.cn');if(url.protocol!=='https:')throw Error('仅支持 HTTPS 网页');
+  return call('web',{url:url.href,name});
+}
+// Copy text and presentation elements only. The bridge is never exposed to course HTML or frames.
+function article(raw,c,canonical){
+  const source=new DOMParser().parseFromString(raw,'text/html'),out=el('div','box article');
+  const safe=new Set('p div span strong em b i u del sup sub ul ol li h1 h2 h3 h4 pre code br blockquote table thead tbody tr th td hr'.split(' '));
+  function append(parent,n){
+    if(n.nodeType===Node.TEXT_NODE){parent.append(document.createTextNode(n.textContent));return;}
+    if(n.nodeType!==Node.ELEMENT_NODE)return;
+    const tag=n.tagName.toLowerCase();
+    if(['style','script','form','object','svg'].includes(tag))return;
+    if(['a','img','iframe','video','audio','source'].includes(tag)){
+      const ref=n.getAttribute('data-api-endpoint')||n.getAttribute('href')||n.getAttribute('src');
+      if(!ref)return;
+      let url;try{url=new URL(ref,canonical||'https://oc.sjtu.edu.cn/');}catch(e){return;}
+      if(url.protocol!=='https:')return;
+      const id=url.origin==='https://oc.sjtu.edu.cn' && url.pathname.match(/\/files\/(\d+)(?:\/|$)/);
+      const label=n.textContent.trim()||n.getAttribute('alt')||n.getAttribute('title')||(tag==='img'?'查看图片':'打开附件');
+      parent.append(button(label,()=>id?openFile(c,id[1]):openWeb(n.getAttribute('href')?new URL(n.getAttribute('href'),canonical).href:url.href,label),'text-btn'));return;
+    }
+    const child=safe.has(tag)?el(tag):parent;if(child!==parent)parent.append(child);
+    n.childNodes.forEach(x=>append(child,x));
+  }
+  source.body.childNodes.forEach(x=>append(out,x));return out;
+}
+function assignmentPage(r){
+  loading(main,async()=>{
+    const a=await api('courses/'+r.c+'/assignments/'+r.a+'?include[]=submission',false);
+    return host=>{
+      heading(host,a.name,courseName(r.c));host.append(chip(a.due_at),el('p','half-note','截止时间 · '+exact(a.due_at)));
+      section(host,'作业内容');if(a.description)host.append(article(a.description,r.c,a.html_url));else empty(host,'老师未填写作业说明。');
+      if(a.attachments?.length){section(host,'相关文件',a.attachments.length);const box=el('div','box');host.append(box);a.attachments.forEach(f=>infoRow(box,f.display_name||f.filename,size(f.size),'file',()=>openFile(r.c,f.id)));}
+      const sub=a.submission||{};section(host,'我的提交');host.append(el('p','half-note',sub.submitted_at?'已提交 · '+exact(sub.submitted_at):sub.excused?'已免交':'尚未提交'));
+      if(sub.attachments?.length){const box=el('div','box');host.append(box);sub.attachments.forEach(f=>infoRow(box,f.display_name||f.filename,'已提交附件','file',()=>openFile(r.c,f.id)));}
+      if(a.submission_types?.includes('online_upload') && !a.locked_for_user){
+        const formats=(a.allowed_extensions||[]).join('、');
+        if(formats)host.append(el('p','hint','接受格式 · '+formats));
+        const zone=el('div');host.append(zone);attachmentControls(zone,r,a.name);
+      }else host.append(el('p','hint',a.locked_for_user?'该作业当前已锁定。':'该作业未开放文件提交。'));
+      if(a.html_url)host.append(button('在 Canvas 中打开作业',()=>openWeb(a.html_url,a.name),'text-btn'));
+    };
+  });
+}
+async function attachmentControls(zone,r,title){
+  try{
+    sharedFiles=await call('files');if(!zone.isConnected)return;
+    const box=el('div','box');
+    sharedFiles.forEach(f=>{
+      const row=el('div','filename');row.append(el('span','',f.name),button('移除',async()=>{await call('removeFile',{key:f.key});attachmentControls(zone,r,title);},'text-btn'));box.append(row);
+    });
+    const actions=el('div','actions');
+    actions.append(button('选择文件',async()=>{await call('pick');attachmentControls(zone,r,title);}));
+    if(sharedFiles.length){const submit=button('提交作业',async()=>{
+      const names=sharedFiles.map(f=>f.name).join('、');
+      if(!await ask('提交到「'+title+'」？',names,'确认提交'))return;
+      submit.disabled=true;submit.textContent='正在上传…';
+      try{await call('submit',{course:r.c,assignment:r.a});cache.clear();toast('Canvas 已确认收到提交');render();}
+      catch(e){toast(e.message+'。请刷新核对提交记录后再重试。');submit.disabled=false;submit.textContent='提交作业';}
+    },'btn primary');actions.append(submit);}
+    zone.replaceChildren(box,actions);
+  }catch(e){toast(e.message);}
+}
+function sharePage(){
+  heading(main,'选择提交作业','接收文件');
+  loading(main,async()=>{const files=await call('files');const {courses,active}=await allCourses();return host=>{
+    if(!files.length){empty(host,'没有可提交的文件。','选择文件',async()=>{await call('pick');render();});return;}
+    host.append(el('p','hint',files.map(f=>f.name).join('、')));section(host,'选择课程');
+    const box=el('div','box');host.append(box);courses.filter(c=>active.has(c.id)).forEach(c=>infoRow(box,c.name,'查看作业','book',()=>go('course',{c:c.id})));
+  };});
+}
+function weekStrip(host,date,select){
+  const week=M.monday(date),today=M.dateKey(),strip=el('div','weekstrip');
+  for(let i=0;i<7;i++){
+    const d=M.add(week,i),b=button('',()=>select(d),'day');
+    b.classList.toggle('sel',d===date);b.classList.toggle('today',d===today);b.setAttribute('aria-label',d);b.setAttribute('aria-pressed',String(d===date));
+    b.append(el('small','','一二三四五六日'[i]),el('strong','num',String(Number(d.slice(-2)))));strip.append(b);
+  }host.append(strip);
+}
+function schedule(r){
+  const date=r.date||M.dateKey(),mon=M.monday(date);
+  heading(main,'我的课表',mon+' 至 '+M.add(mon,6));
+  const controls=el('div','week-controls');
+  function move(d){r.date=d;r.only=false;render();}
+  const dateInput=el('input');dateInput.type='date';dateInput.value=date;dateInput.setAttribute('aria-label','跳转日期');
+  dateInput.addEventListener('change',()=>{if(dateInput.value)move(dateInput.value);});
+  controls.append(ib('上一周','back',()=>move(M.add(date,-7))),dateInput,button('本周',()=>move(M.dateKey()),'text-btn'),ib('下一周','next',()=>move(M.add(date,7))));
+  main.append(controls);weekStrip(main,date,d=>{r.date=d;r.only=!(r.only&&d===date);render();});
+  section(main,r.only?'当天安排':'本周安排',null,r.only?'显示整周':'同步教务课表',r.only?()=>{r.only=false;render();}:()=>syncPortal('schedule'));
+  lessonSection(main,date,!r.only);
+  if(stored('scheduleAt',''))main.append(el('p','half-note','教务上次同步 · '+exact(stored('scheduleAt',''))));
+  main.append(button('教学校历与学期起点',()=>go('anchors'),'text-btn'));
+}
+async function calendarWeek(date){
+  const mon=M.monday(date),end=M.add(mon,6);
+  const {courses}=await allCourses();
+  const events=[];
+  // Canvas accepts at most ten contexts in a calendar request.
+  for(let i=0;i<courses.length;i+=10){
+    const contexts=courses.slice(i,i+10).map(c=>'context_codes[]=course_'+c.id).join('&');
+    const rows=await api('calendar_events?type=event&start_date='+mon+'&end_date='+end+'&'+contexts);
+    for(const x of rows){
+      if(!x.start_at)continue;
+      const key=M.dateKey(x.start_at),c=courses.find(c=>'course_'+c.id===x.context_code);
+      if(key<mon||key>end)continue;
+      events.push({date:key,time:x.all_day?'全天':new Date(x.start_at).toLocaleTimeString('zh-CN',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',hour12:false}),sort:0,
+        title:x.title||c?.name||'课程日程',room:x.location_name||x.location_address||'',teacher:c?teachers(c):'',course:c?.id,source:'Canvas 课程日历',url:x.html_url});
+    }
+  }
+  return events;
+}
+function lessonSection(host,date,week){
+  const local=M.eventsForWeek(stored('terms',{}),stored('anchors',{}),date);
+  const paint=(zone,remote,problem)=>{
+    zone.replaceChildren();const all=[...local,...remote].filter(x=>week||x.date===date).sort((a,b)=>a.date.localeCompare(b.date)||a.sort-b.sort);
+    if(!all.length){
+      const linked=stored('scheduleAt','');
+      empty(zone,linked?'这段时间没有排课。':'连接教学信息服务网，可查看教室、教师和节次。',linked?null:'同步教务课表',()=>syncPortal('schedule'));
+    }
+    const byDate=new Map();all.forEach(e=>{if(!byDate.has(e.date))byDate.set(e.date,[]);byDate.get(e.date).push(e);});
+    for(const [d,rows] of byDate){
+      if(week)zone.append(el('p','half-note',d+' · 星期'+'一二三四五六日'[M.weekday(d)]));
+      const box=el('div','box');zone.append(box);
+      rows.forEach(e=>{const b=button('',()=>go('lesson',{event:e}),'lesson'),body=el('div');
+        body.append(el('h3','',e.title),el('small','',[e.room||'地点未提供',e.teacher||'教师未提供'].join(' · ')));
+        b.append(el('span','clock',e.time),body);box.append(b);
+      });
+    }
+    if(problem)zone.append(el('p','half-note','Canvas 课程日历读取失败 · '+problem));
+    const terms=stored('terms',{}),anchors=stored('anchors',{});
+    if(Object.keys(terms).some(k=>terms[k].lessons.length && !(anchors[k]||terms[k].start||M.starts[k])))
+      zone.append(button('有学期缺少第一周日期，点击补全',()=>go('anchors'),'text-btn'));
+  };
+  const zone=el('div');host.append(zone);paint(zone,[],null);
+  const ticket=version;
+  calendarWeek(date).then(data=>{if(ticket===version)paint(zone,data,null);},e=>{if(ticket===version)paint(zone,[],e.message);});
+}
+function lessonPage(r){
+  const e=r.event;heading(main,e.title,e.source||e.term);
+  const box=el('div','box');main.append(box);
+  for(const [k,v] of [['日期',e.date+(e.adjusted?'（校历调课）':'')],['时间',e.time],['上课地点',e.room||'未提供'],['授课教师',e.teacher||'未提供'],['教学班',e.section],['教学周',e.weeks]]){
+    if(!v)continue;const row=el('div','row-field');row.append(el('span','sub',k),el('strong','',v));box.append(row);
+  }
+  const c=courses.find(c=>c.id===e.course)||courses.find(c=>(c.name===e.title || (e.section && c.course_code===e.section)) && (!e.term||M.termName(M.termKey(c.term?.name))===e.term));
+  if(c)main.append(button('打开 Canvas 课程',()=>go('course',{c:c.id}),'text-btn'));
+  if(e.url)main.append(button('打开课程日历事件',()=>openWeb(e.url,e.title),'text-btn'));
+}
+let syncing=false;
+async function syncPortal(kind){
+  if(syncing){toast('正在同步教务数据');return;}
+  syncing=true;const user=state.user;
+  const finish=()=>{if(state.connected && state.user===user)render();};
+  try{
+    if(!await call('academicLogin'))return;
+    const box=el('div','loading','正在读取教务数据…');main.prepend(box);
+    if(kind==='grades'){
+      const scores=await call('scores');
+      if(user!==state.user)return;save('officialGrades',scores);save('gradesAt',new Date().toISOString());finish();toast('已同步 '+scores.length+' 条教务成绩');return;
+    }
+    const [courseResult,scoreResult]=await Promise.allSettled([allCourses(),call('scores')]);
+    const keys=new Set();
+    (courseResult.value?.courses||[]).forEach(c=>{const k=M.termKey(c.term?.name);if(k)keys.add(k);});
+    const scores=scoreResult.status==='fulfilled'?scoreResult.value:stored('officialGrades',[]);
+    for(const g of scores)if(/^\d{4}$/.test(g.xnm)&&['3','12','16'].includes(String(g.xqm)))keys.add(g.xnm+'-'+g.xqm);
+    const now=M.dateKey(),yr=Number(now.slice(0,4)),mo=Number(now.slice(5,7));
+    const academicYear=mo>=9?yr:yr-1;
+    // Include all three terms in known academic years, even when a term has no Canvas course.
+    const years=new Set([academicYear,...[...keys].map(k=>Number(k.split('-')[0]))]);
+    const first=Math.min(...years);
+    for(let y=first;y<=academicYear;y++)for(const p of [3,12,16])keys.add(y+'-'+p);
+    const terms={...stored('terms',{})},failures=[];let done=0;
+    for(const key of [...keys].sort().reverse()){
+      if(!state.connected||user!==state.user)return;
+      box.textContent='正在同步 '+M.termName(key)+'…';
+      try{const [year,part]=key.split('-').map(Number),data=await call('lessons',{year,part});
+        const start=String(data.start||'').slice(0,10);terms[key]={lessons:data.lessons,start:/^\d{4}-\d{2}-\d{2}$/.test(start)&&M.weekday(start)===0?start:''};done++;
+      }catch(e){failures.push(M.termName(key)+' '+e.message);if(!done && /登录|权限/.test(e.message))break;}
+    }
+    if(user!==state.user)return;
+    if(!done)throw Error(failures[0]||'未读取到教务课表');
+    save('terms',terms);save('scheduleAt',new Date().toISOString());
+    if(scoreResult.status==='fulfilled'){save('officialGrades',scores);save('gradesAt',new Date().toISOString());}
+    save('syncErrors',failures);finish();toast(failures.length?'部分学期同步失败，可在学期起点页查看':'已同步教务课表');
+  }catch(e){finish();toast(e.message);}finally{syncing=false;}
+}
+function anchorPage(){
+  heading(main,'学期起点','教学校历');
+  main.append(el('p','half-note','用校历第一周的周一换算排课日期。系统优先使用教务网提供的日期；可按校历修正。'));
+  main.append(button('查看交大历年校历',()=>openWeb('https://jwc.sjtu.edu.cn/jxxl/lnxl.htm','历年校历'),'text-btn'));
+  const terms=stored('terms',{}),anchors=stored('anchors',{});
+  const keys=Object.keys(terms).filter(k=>terms[k].lessons.length);
+  if(!keys.length)empty(main,'同步教务课表后，有排课的学期会出现在这里。','同步教务课表',()=>syncPortal('schedule'));
+  const box=el('div','box');main.append(box);
+  keys.sort().reverse().forEach(k=>{
+    const row=el('label','row-field'),input=el('input');row.append(el('span','',M.termName(k)));
+    input.type='date';input.value=anchors[k]||terms[k].start||M.starts[k]||'';
+    input.addEventListener('change',()=>{if(!input.value)return;if(M.weekday(input.value)!==0){toast('请选择第一周周一');input.value=anchors[k]||terms[k].start||M.starts[k]||'';return;}anchors[k]=input.value;save('anchors',anchors);toast('已更新学期起点');});
+    row.append(input);box.append(row);
+  });
+  stored('syncErrors',[]).forEach(e=>main.append(el('p','half-note',e)));
+}
+function grades(r){
+  heading(main,'我的成绩','全部学期');const mode=r.mode||'canvas';
+  segments(main,[['canvas','Canvas 评分'],['official','教务成绩']],mode,t=>{r.mode=t;render();});
+  if(mode==='official'){
+    const rows=stored('officialGrades',[]);
+    if(!stored('gradesAt',''))empty(main,'登录教学信息服务网，查询各学期正式成绩。','登录并同步',()=>syncPortal('grades'));
+    else{
+      main.append(button('更新教务成绩',()=>syncPortal('grades'),'text-btn'),el('p','half-note','上次同步 · '+exact(stored('gradesAt',''))));
+      if(!rows.length)empty(main,'教务网尚未公布成绩。');
+      for(const [key,list] of groups(rows,x=>x.xnm+'-'+x.xqm)){
+        section(main,/^\d{4}-(3|12|16)$/.test(key)?M.termName(key):[list[0].xnmmc,list[0].xqmmc].filter(Boolean).join(' ')||'其他学期',list.length);
+        const box=el('div','box');main.append(box);
+        list.forEach(g=>gradeRow(box,g.kcmc,g.xf!=null?'学分 '+g.xf:'',g.cj??'未公布'));
+      }
+    }return;
+  }
+  loading(main,async()=>{const [{courses},enrolls]=await Promise.all([allCourses(),api('users/self/enrollments?type[]=StudentEnrollment&state[]=active&state[]=completed&state[]=inactive')]);
+    const byId=new Map(courses.map(c=>[Number(c.id),c]));const rows=new Map();
+    for(const e of enrolls){
+      const c=byId.get(Number(e.course_id)),g=e.grades||{};
+      const last=rows.get(e.course_id);
+      if(last?.score!=null && g.current_score==null && g.current_grade==null)continue;
+      rows.set(e.course_id,{course:e.course_id,title:c?.name||('课程 '+e.course_id),term:c?.term?.name||'学期未提供',
+        score:g.current_score??g.current_grade??null,final:g.final_score??g.final_grade??null});
+    }
+    for(const c of courses)if(!rows.has(c.id)){
+      const e=(c.enrollments||[]).find(e=>/student/i.test(e.type||''));
+      if(e)rows.set(c.id,{course:c.id,title:c.name,term:c.term?.name||'学期未提供',score:e.computed_current_score??e.computed_current_grade,final:e.computed_final_score??e.computed_final_grade});
+    }
+    return host=>{
+      if(!rows.size)empty(host,'当前账号没有可见的课程评分。');
+      for(const [name,list] of groups([...rows.values()],x=>x.term)){
+        section(host,name,list.length);const box=el('div','box');host.append(box);
+        list.forEach(g=>gradeRow(box,g.title,g.final!=null?'Canvas 总评 '+g.final:'Canvas 课程评分',g.score??'未公布',()=>go('gradeDetail',{c:g.course,title:g.title})));
+      }
+    };
+  });
+}
+function gradeRow(box,title,sub,score,fn){
+  const b=fn?button('',fn,'grade'):el('div','grade'),body=el('div');
+  body.append(el('h3','',title),el('small','',sub));b.append(body,el('span','score',String(score)));box.append(b);
+}
+function gradeDetail(r){
+  heading(main,r.title,'各项作业评分');
+  loading(main,async()=>{const rows=await api('courses/'+r.c+'/assignments?include[]=submission');return host=>{
+    if(!rows.length)empty(host,'这门课程没有公布作业评分。');const box=el('div','box');host.append(box);
+    rows.forEach(a=>gradeRow(box,a.name,a.points_possible==null?'':'满分 '+a.points_possible,a.submission?.grade??a.submission?.score??'未评分',()=>go('assignment',{c:r.c,a:a.id})));
+  };});
+}
+function settings(){
+  heading(main,'设置','Canvas Helper');
+  const box=el('div','box');main.append(box);
+  const theme=el('label','row-field'),select=el('select');theme.append(el('strong','','外观'));
+  for(const [key,name] of [['system','跟随系统'],['light','浅色'],['dark','深色']]){const o=el('option','',name);o.value=key;select.append(o);}
+  select.value=state.theme;select.addEventListener('change',async()=>{try{apply(await call('theme',{value:select.value}));}catch(e){toast(e.message);}});
+  theme.append(select);box.append(theme);
+  const line=el('div','row-field'),txt=el('div');txt.append(el('h3','','截止提醒'),el('small','','进入截止前 24 小时、1 小时时提醒'));
+  const sw=button('',async()=>{
+    apply(await call('remind',{on:!state.remind}));render();if(!state.notifications)toast('请在系统设置中允许 Canvas Helper 发送通知');
+  },'switch');sw.setAttribute('role','switch');sw.setAttribute('aria-label','截止提醒');sw.setAttribute('aria-checked',String(state.remind));sw.append(el('span'));line.append(txt,sw);box.append(line);
+  section(main,'数据来源');const links=el('div','box');main.append(links);
+  infoRow(links,'同步教务课表','教学信息服务网 · jAccount','calendar',()=>syncPortal('schedule'));
+  infoRow(links,'同步正式成绩','教学信息服务网 · jAccount','grades',()=>syncPortal('grades'));
+  section(main,'账号');main.append(button('退出并清除本机数据',async()=>{
+    if(syncing)throw Error('正在同步，请稍候');
+    if(!await ask('退出当前账号？','将清除本机保存的密钥、教务课表和成绩。','退出账号'))return;
+    const user=state.user;await call('logout');for(const k of ['terms','anchors','scheduleAt','officialGrades','gradesAt','syncErrors'])localStorage.removeItem('u'+user+k);
+    cache.clear();courses=[];sharedFiles=[];apply(await call('state'));root('home');
+  }));
+}
+window.incoming=(path,msg)=>{incomingRoute=path;if(msg)toast(msg);handleIncoming();};
+function handleIncoming(){
+  if(!state.connected||!incomingRoute)return;
+  const p=incomingRoute;incomingRoute='';
+  if(p==='share'){go('share');return;}
+  const m=/^assignment\/(\d+)\/(\d+)$/.exec(p);if(m)go('assignment',{c:Number(m[1]),a:Number(m[2])});
+}
+setInterval(()=>{for(const e of document.querySelectorAll('[data-due]')){
+  const d=M.due(e.dataset.due);e.className='chip '+d.tone;e.lastChild.textContent=d.label;
+}},15000);
+(async()=>{try{apply(await call('state'));render();await call('ready');}catch(e){main.textContent='启动失败 · '+e.message;}})();

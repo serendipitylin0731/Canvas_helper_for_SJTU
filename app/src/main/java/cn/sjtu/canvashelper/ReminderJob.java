@@ -1,0 +1,78 @@
+package cn.sjtu.canvashelper;
+
+import android.app.*;
+import android.app.job.*;
+import android.content.*;
+import org.json.*;
+import java.time.Instant;
+import java.util.Map;
+
+public final class ReminderJob extends JobService {
+    private static final String CHANNEL="deadlines";
+    private static final int JOB=7910;
+    private volatile Thread worker;
+
+    static void schedule(Context c) {
+        JobScheduler jobs=c.getSystemService(JobScheduler.class);
+        if(!Vault.prefs(c).getBoolean("remind",false) || !Vault.prefs(c).contains("secret")) {
+            jobs.cancel(JOB); return;
+        }
+        c.getSystemService(NotificationManager.class).createNotificationChannel(
+            new NotificationChannel(CHANNEL,"作业截止提醒",NotificationManager.IMPORTANCE_HIGH));
+        if(jobs.getPendingJob(JOB)==null)
+            jobs.schedule(new JobInfo.Builder(JOB,new ComponentName(c,ReminderJob.class))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(30*60_000L)
+                .setPersisted(true).build());
+    }
+    @Override public boolean onStartJob(JobParameters job) {
+        worker=new Thread(()->{
+            boolean retry=false;
+            try { scan(); } catch(Exception e) { retry=true; }
+            if(!Thread.currentThread().isInterrupted()) jobFinished(job,retry);
+        },"canvas-deadlines");
+        worker.start(); return true;
+    }
+    @Override public boolean onStopJob(JobParameters job) {
+        Thread t=worker; if(t!=null)t.interrupt();
+        return true;
+    }
+    private void scan() throws Exception {
+        SharedPreferences prefs=Vault.prefs(this);
+        String user=prefs.getString("user","");
+        NotificationManager nm=getSystemService(NotificationManager.class);
+        if(!prefs.getBoolean("remind",false) || !nm.areNotificationsEnabled()) return;
+        Canvas api=new Canvas(Vault.token(this));
+        JSONArray courses=api.list("courses?enrollment_state=active");
+        SharedPreferences sent=getSharedPreferences("notified",MODE_PRIVATE);
+        for(Map.Entry<String,?> e:sent.getAll().entrySet()) {
+            if(e.getValue() instanceof Long && (Long)e.getValue()<System.currentTimeMillis()) sent.edit().remove(e.getKey()).apply();
+        }
+        for(int i=0;i<courses.length();i++) {
+            if(Thread.currentThread().isInterrupted()) return;
+            JSONObject course=courses.getJSONObject(i);
+            long c=course.getLong("id");
+            JSONArray tasks;
+            try { tasks=api.list("courses/"+c+"/assignments?include[]=submission"); }
+            catch(java.io.IOException e){ if(e.getMessage()!=null && (e.getMessage().contains("403") || e.getMessage().contains("404")))continue; throw e; }
+            for(int k=0;k<tasks.length();k++){
+                JSONObject task=tasks.getJSONObject(k);
+                if(task.isNull("due_at") || !task.optBoolean("published",true)) continue;
+                JSONObject sub=task.optJSONObject("submission");
+                if(sub!=null && (sub.optBoolean("excused") || !sub.isNull("submitted_at") || "graded".equals(sub.optString("workflow_state")))) continue;
+                long due=Instant.parse(task.getString("due_at")).toEpochMilli(), left=due-System.currentTimeMillis();
+                if(left<=0 || left>86400000L) continue;
+                int stage=left<=3600000L?1:24;
+                String key=user+"-"+c+"-"+task.getLong("id")+"-"+due+"-"+stage;
+                if(sent.contains(key)) continue;
+                if(Thread.currentThread().isInterrupted() || !user.equals(prefs.getString("user","")) || !prefs.getBoolean("remind",false)) return;
+                Intent open=new Intent(this,MainActivity.class).setAction("cn.sjtu.canvashelper.ASSIGNMENT")
+                    .putExtra("course",c).putExtra("assignment",task.getLong("id"));
+                PendingIntent tap=PendingIntent.getActivity(this,key.hashCode(),open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+                String text=course.optString("name")+" · 还剩 "+(stage==1?(left+59999)/60000+" 分钟":(left+3599999)/3600000+" 小时");
+                nm.notify(key.hashCode(),new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.notification)
+                    .setContentTitle(task.optString("name")).setContentText(text).setAutoCancel(true).setContentIntent(tap).build());
+                sent.edit().putLong(key,due).apply();
+            }
+        }
+    }
+}

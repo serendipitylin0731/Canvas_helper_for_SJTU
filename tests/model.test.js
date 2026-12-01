@@ -1,0 +1,42 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const M=require('../app/src/main/assets/model.js');
+const now=Date.parse('2026-12-01T16:00:00Z'), at=min=>new Date(now+min*60000).toISOString();
+
+test('deadline transitions at precisely one and three days',()=>{
+  for(const [minutes,tone,label] of [[1,'urgent','剩 1 分钟'],[1440,'urgent','剩 1440 分钟'],[1441,'soon','剩 25 小时'],[4320,'soon','剩 72 小时']]){
+    assert.deepEqual(M.due(at(minutes),now),{tone,label});
+  }
+  assert.equal(M.due(at(4321),now).tone,'calm');
+  assert.equal(M.due(at(0),now).tone,'late');
+  assert.equal(M.due(null,now).tone,'plain');
+});
+test('Shanghai date and Monday span UTC and year boundaries',()=>{
+  assert.equal(M.dateKey(now),'2026-12-02');
+  assert.equal(M.monday('2027-01-01'),'2026-12-28');
+  assert.equal(M.add('2024-02-28',1),'2024-02-29');
+});
+test('teaching week expressions support lists, ranges and parity',()=>{
+  assert.deepEqual(M.weeks('1-7周(单),8-12周(双),15周'),[1,3,5,7,8,10,12,15]);
+  assert.deepEqual(M.weeks('2,4,6-10周（双）'),[2,4,6,8,10]);
+});
+test('calendar merges semesters by actual date, honors overrides and teaching days',()=>{
+  const row={kcmc:'示例课程',xm:'任课教师',cdmc:'东上院',jcs:'3-4',xqj:'3',zcd:'1-16周(单)'};
+  const data={'2026-3':{lessons:[row]},'2025-12':{lessons:[{...row,kcmc:'另一学期'}]}};
+  const result=M.eventsForWeek(data,{},'2026-09-14');
+  assert.equal(result.length,1);assert.equal(result[0].date,'2026-09-16');assert.equal(result[0].time,'第 3–4 节');
+  assert.equal(M.eventsForWeek(data,{},'2026-09-21').length,0);
+  assert.equal(M.eventsForWeek(data,{'2026-3':'2026-09-21'},'2026-09-21')[0].date,'2026-09-23');
+  assert.equal(M.eventsForWeek(data,{},'2026-03-02')[0].title,'另一学期');
+});
+test('dashboard keeps undated work after urgent items and resolves course term names',()=>{
+  const items=M.todoRows([{assignment:{name:'无日期'}},{assignment:{name:'后',due_at:at(31)}},{assignment:{name:'先',due_at:at(2)}}]);
+  assert.deepEqual(items.map(t=>t.title),['先','后','无日期']);
+  assert.equal(M.termKey('2025-2026 Summer'),'2025-16');
+  assert.equal(M.termKey('2026-2027学年秋季学期'),'2026-3');
+});
+test('2026 public holiday substitution crosses teaching weeks',()=>{
+  const rows={'2026-3':{lessons:[{kcmc:'示例',xqj:5,zcd:'3周',jcs:'1-2'}]}};
+  assert.equal(M.eventsForWeek(rows,{},'2026-09-14')[0].date,'2026-09-20');
+  assert.equal(M.eventsForWeek(rows,{},'2026-10-02').length,0);
+});
