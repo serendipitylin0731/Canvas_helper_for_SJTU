@@ -12,8 +12,8 @@ final class Screen {
         String t=Vault.prefs(a).getString("theme","system");
         return "dark".equals(t) || ("system".equals(t) && (a.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES);
     }
-    static int bg(Activity a){return Color.parseColor(dark(a)?"#191A18":"#F8F7F3");}
-    static int ink(Activity a){return Color.parseColor(dark(a)?"#F2F0E8":"#272925");}
+    static int bg(Activity a){return Color.parseColor(dark(a)?"#20171A":"#FBF5F4");}
+    static int ink(Activity a){return Color.parseColor(dark(a)?"#FBEEF0":"#321E24");}
     static void bars(Activity a,View content){
         int bg=bg(a);
         a.getWindow().setStatusBarColor(bg); a.getWindow().setNavigationBarColor(bg);

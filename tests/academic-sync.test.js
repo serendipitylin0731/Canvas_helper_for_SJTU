@@ -1,0 +1,96 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const Model = require('../app/src/main/assets/model.js');
+
+const source = fs.readFileSync(path.join(__dirname, '../app/src/main/assets/app.js'), 'utf8');
+
+// Exercise the WebView's sync flow with an in-memory student account and school responses.
+function student(request, listCourses = async () => ({ courses: [] })) {
+  const values = new Map();
+  const context = vm.createContext({
+    Model, window: {}, document: { querySelector: () => null }, setInterval() {},
+    Device: { invoke() {} }, request, listCourses,
+    localStorage: {
+      getItem: key => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, value),
+    },
+  });
+  const run = code => vm.runInContext(code, context);
+  run(source);
+  run("state={user:'fixture',connected:true};call=request;allCourses=listCourses;render=()=>{};toast=()=>{}");
+  return { run, read: key => JSON.parse(values.get('ufixture' + key) ?? 'null') };
+}
+
+test('a canceled school sign-in can be reopened from grades and returns official results', async () => {
+  const calls = [];
+  const grades = [{ kcmc: '示例', cj: '90', xnm: '2025', xqm: '12' }];
+  let signedIn = false;
+  const app = student(async (operation, args) => {
+    calls.push([operation, args?.kind]);
+    if (operation === 'academicSession') return false;
+    if (operation === 'academicLogin') return signedIn;
+    if (operation === 'scores') return grades;
+    throw Error(operation);
+  });
+  await app.run("syncPortal('schedule')");
+  assert.equal(app.run('syncing'), false);
+  assert.equal(app.read('scheduleAt'), null);
+  signedIn = true;
+  await app.run("syncPortal('grades')");
+  assert.deepEqual(calls, [
+    ['academicSession', 'schedule'], ['academicLogin', 'schedule'],
+    ['academicSession', 'grades'], ['academicLogin', 'grades'], ['scores', undefined],
+  ]);
+  assert.deepEqual(app.read('officialGrades'), grades);
+});
+
+test('a failed official grade refresh preserves the last successful results', async () => {
+  let offline = false;
+  const grades = [{ kcmc: '示例', cj: '合格' }];
+  const app = student(async operation => {
+    if (operation === 'academicSession') return true;
+    if (operation === 'scores' && !offline) return grades;
+    throw Error('学校连接中断');
+  });
+  await app.run("syncPortal('grades')");
+  const lastSync = app.read('gradesAt');
+  offline = true;
+  await app.run("syncPortal('grades')");
+  assert.equal(app.run('syncing'), false);
+  assert.match(app.run('syncError'), /学校连接中断/);
+  assert.equal(app.read('gradesAt'), lastSync);
+  assert.deepEqual(app.read('officialGrades'), grades);
+});
+
+test('this term is saved and displayed while the historical grade query is still pending', async () => {
+  const requests = [];
+  let releaseGrades, enteredGrades;
+  const pendingGrades = new Promise(resolve => { releaseGrades = resolve; });
+  const requestedGrades = new Promise(resolve => { enteredGrades = resolve; });
+  const lesson = { kcmc: '示例课程' };
+  const app = student(async (operation, args) => {
+    if (operation === 'academicSession') return true;
+    if (operation === 'lessons') {
+      requests.push(args.year + '-' + args.part);
+      return { lessons: [lesson], start: '' };
+    }
+    if (operation === 'scores') {
+      enteredGrades();
+      return pendingGrades;
+    }
+    throw Error(operation);
+  });
+  app.run('let painted=0;render=()=>{painted++}');
+  const sync = app.run("syncPortal('schedule')");
+  await requestedGrades;
+  assert.equal(requests.length, 1);
+  assert.deepEqual(app.read('terms')[requests[0]].lessons, [lesson]);
+  assert.ok(app.run('painted') > 0);
+  releaseGrades([]);
+  await sync;
+  assert.equal(new Set(requests).size, requests.length);
+  assert.equal(app.run('syncError'), '');
+});

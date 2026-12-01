@@ -20,6 +20,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class MainActivity extends Activity {
     private WebView web;
+    private final Map<Long,Recordings> recordings=new ConcurrentHashMap<>();
     private FrameLayout frame;
     private final ExecutorService io=Executors.newFixedThreadPool(4);
     private final Map<Uri,Canvas.Pick> picked=Collections.synchronizedMap(new LinkedHashMap<>());
@@ -30,18 +31,33 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
-        frame=new FrameLayout(this);web=new WebView(this);frame.addView(web);setContentView(frame);
+        frame=new FrameLayout(this);
+        setContentView(frame);
+        initWeb();
+        incoming(getIntent());
+        ReminderJob.schedule(this);
+    }
+    private void initWeb(){
+        web=new WebView(this);
+        frame.addView(web);
         Screen.bars(this,frame);
         WebSettings s=web.getSettings();
         s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setBlockNetworkLoads(true);
         s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setAllowUniversalAccessFromFileURLs(false);
         web.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){return true;}
+            @Override public boolean onRenderProcessGone(WebView w,RenderProcessGoneDetail detail){
+                ready=false;
+                pickerCall=academicCall=notificationCall=-1;
+                web=null;
+                frame.removeView(w);
+                w.destroy();
+                if(!isFinishing())frame.post(()->{if(!isDestroyed())initWeb();});
+                return true;
+            }
         });
         web.addJavascriptInterface(new Bridge(),"Device");
-        incoming(getIntent());
         web.loadUrl("file:///android_asset/index.html");
-        ReminderJob.schedule(this);
     }
 
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);incoming(i);}
@@ -90,11 +106,13 @@ public final class MainActivity extends Activity {
             web.evaluateJavascript("window.incoming("+JSONObject.quote(event)+","+JSONObject.quote(msg)+")",null);
         }
     }
-    private void reply(int call,Object value,Exception error){
+    private void replyTo(WebView owner,int call,Object value,Exception error){
+        if(call<0 || owner==null)return;
         String json=value instanceof String?JSONObject.quote((String)value):String.valueOf(value);
         String msg=error==null?"null":JSONObject.quote(error.getMessage()==null?"操作失败，请重试":error.getMessage());
-        runOnUiThread(()->{if(!isDestroyed())web.evaluateJavascript("window.reply("+call+","+json+","+msg+")",null);});
+        runOnUiThread(()->{if(!isDestroyed() && owner==web)owner.evaluateJavascript("window.reply("+call+","+json+","+msg+")",null);});
     }
+    private void reply(int call,Object value,Exception error){replyTo(web,call,value,error);}
     private JSONObject state() throws JSONException{
         var p=Vault.prefs(this);
         return new JSONObject().put("connected",p.contains("secret")).put("user",p.getString("user",""))
@@ -106,18 +124,20 @@ public final class MainActivity extends Activity {
         Intent i=new Intent(this,ReaderActivity.class).putExtra("mode",mode).putExtra("name",name)
             .putExtra("url",address).putExtra("mime",a.optString("mime","application/octet-stream"))
             .putExtra("id",a.optLong("id")).putExtra("course",a.optLong("course"));
-        runOnUiThread(()->{if(mode.equals("academic"))startActivityForResult(i,32);else startActivity(i);});
+        runOnUiThread(()->startActivity(i));
     }
     private static long id(JSONObject a,String key)throws Exception{
         long v=a.getLong(key);if(v<=0)throw new IOException("无效的资源编号");return v;
     }
     public final class Bridge {
+        private final WebView owner=web;
+        private void reply(int call,Object value,Exception error){replyTo(owner,call,value,error);}
         @JavascriptInterface public void invoke(int call,String op,String args){io.execute(()->{
             try{
                 JSONObject a=new JSONObject(args); Object result;
                 switch(op){
                     case "state": result=state();break;
-                    case "ready":runOnUiThread(()->{ready=true;signal();});result=true;break;
+                    case "ready":runOnUiThread(()->{if(owner==web){ready=true;signal();}});result=true;break;
                     case "login":{
                         if(Vault.prefs(MainActivity.this).contains("secret"))throw new IOException("请先退出当前账号");
                         String token=a.getString("token").trim();
@@ -126,7 +146,7 @@ public final class MainActivity extends Activity {
                     }
                     case "logout":{
                         if(submitting.get())throw new IOException("文件正在提交，请稍候");
-                        Vault.prefs(MainActivity.this).edit().clear().commit();picked.clear();
+                        Vault.prefs(MainActivity.this).edit().clear().commit();picked.clear();recordings.clear();
                         getSharedPreferences("notified",MODE_PRIVATE).edit().clear().apply();
                         getSystemService(NotificationManager.class).cancelAll();ReminderJob.schedule(MainActivity.this);
                         File[] previews=getCacheDir().listFiles((dir,name)->name.startsWith("preview-") && name.endsWith(".tmp"));
@@ -165,12 +185,39 @@ public final class MainActivity extends Activity {
                         showReader("file",f.getString("display_name"),f.getString("url"),a);result=true;break;
                     }
                     case "web":showReader("web",a.optString("name","Canvas"),a.getString("url"),new JSONObject());result=true;break;
-                    case "videoTool":{
-                        long c=id(a,"course"),t=id(a,"tool");
-                        String url=new Canvas(Vault.token(MainActivity.this)).object("courses/"+c+"/external_tools/sessionless_launch?id="+t+"&launch_type=course_navigation").getString("url");
-                        showReader("web",a.optString("name","课堂视频"),url,new JSONObject());result=true;break;
+                    case "recordings":{
+                        long c=id(a,"course");
+                        Recordings session=new Recordings(new Canvas(Vault.token(MainActivity.this)),c,id(a,"tool"));
+                        result=session.list();
+                        recordings.put(c,session);
+                        break;
                     }
-                    case "academicLogin":academicCall=call;showReader("academic","教学信息服务网",Academic.LOGIN,new JSONObject());return;
+                    case "playRecording":{
+                        long c=id(a,"course");
+                        Recordings session=recordings.get(c);
+                        if(session==null || !session.fresh()){
+                            session=new Recordings(new Canvas(Vault.token(MainActivity.this)),c,id(a,"tool"));
+                            session.list();
+                            recordings.put(c,session);
+                        }
+                        JSONObject media=session.tracks(id(a,"recording"));
+                        Intent player=new Intent(MainActivity.this,RecordingPlayerActivity.class)
+                            .putExtra("media",media.toString()).putExtra("title",a.optString("title","课堂录播"));
+                        runOnUiThread(()->startActivity(player));
+                        result=true;
+                        break;
+                    }
+                    case "academicLogin":{
+                        String kind=a.optString("kind","schedule");
+                        runOnUiThread(()->{
+                            if(owner!=web || isDestroyed())return;
+                            if(academicCall!=-1){reply(call,null,new IOException("教务登录已打开"));return;}
+                            academicCall=call;
+                            startActivityForResult(new Intent(MainActivity.this,AcademicLoginActivity.class).putExtra("kind",kind),32);
+                        });
+                        return;
+                    }
+                    case "academicSession":result=Academic.hasSession(a.optString("kind","schedule"));break;
                     case "scores":result=Academic.grades();break;
                     case "lessons":result=Academic.lessons(a.getInt("year"),a.getInt("part"));break;
                     case "files":result=files();break;
@@ -206,12 +253,12 @@ public final class MainActivity extends Activity {
         super.onActivityResult(request,result,data);
         if(request==31){if(result==RESULT_OK && data!=null)collect(data);
             try{reply(pickerCall,files(),null);}catch(Exception e){reply(pickerCall,null,e);}}
-        if(request==32)reply(academicCall,result==RESULT_OK,null);
+        if(request==32){int call=academicCall;academicCall=-1;if(call!=-1)reply(call,result==RESULT_OK,null);}
     }
     @Override public void onConfigurationChanged(Configuration config){
         super.onConfigurationChanged(config);Screen.bars(this,frame);
         if(ready)web.evaluateJavascript("window.systemTheme("+Screen.dark(this)+")",null);
     }
-    @Override public void onBackPressed(){web.evaluateJavascript("window.back && window.back()",r->{if(!"true".equals(r))finish();});}
-    @Override protected void onDestroy(){ready=false;web.removeJavascriptInterface("Device");web.destroy();io.shutdown();super.onDestroy();}
+    @Override public void onBackPressed(){if(web==null){finish();return;}web.evaluateJavascript("window.back && window.back()",r->{if(!"true".equals(r))finish();});}
+    @Override protected void onDestroy(){ready=false;if(web!=null){web.removeJavascriptInterface("Device");web.destroy();web=null;}io.shutdown();super.onDestroy();}
 }

@@ -43,7 +43,6 @@ public final class ReaderActivity extends Activity {
         TextView title=Screen.label(this,name,16);title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         bar.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         if("file".equals(mode))action("下载",v->pickSave(url,name,mime,false));
-        if("academic".equals(mode))action("完成登录",v->{setResult(RESULT_OK);finish();});
         body=new FrameLayout(this);
         root.addView(bar);root.addView(body,new LinearLayout.LayoutParams(-1,0,1));
         setContentView(root); Screen.bars(this,root);

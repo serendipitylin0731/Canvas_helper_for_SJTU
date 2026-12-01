@@ -23,6 +23,12 @@ public final class ContractChecks extends Instrumentation {
                     FixtureConnection f=new FixtureConnection(url,uploadStatus);requests.add(f);return f;
                 }
             }:null);
+            require(Academic.expired(901,null),"SJTU expired AJAX session");
+            require(!Academic.expired(200,null),"Active academic response");
+            require(!Academic.expired(503,null),"Network errors must remain retryable");
+            Uri appLogin=Uri.parse("jaccount://login?uuid=fixture");
+            require(AcademicLoginActivity.isAppHandoff("https://jaccount.sjtu.edu.cn/jaccount/jalogin",appLogin),"School app login handoff");
+            require(!AcademicLoginActivity.isAppHandoff("https://unrelated.example/",appLogin),"Foreign app login handoff");
             checkJobPermission();
             Canvas api=new Canvas("fixture-token");
             require(api.list("courses").length()==2,"Missing page two");
