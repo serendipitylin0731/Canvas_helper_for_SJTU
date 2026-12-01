@@ -2,18 +2,19 @@ package cn.sjtu.canvashelper;
 
 import android.app.Activity;
 import android.content.res.Configuration;
-import android.graphics.Color;
+import android.content.Context;
 import android.view.*;
 import android.widget.*;
 import android.os.Build;
 
 final class Screen {
-    static boolean dark(Activity a){
+    static boolean dark(Context a){
         String t=Vault.prefs(a).getString("theme","system");
         return "dark".equals(t) || ("system".equals(t) && (a.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES);
     }
-    static int bg(Activity a){return Color.parseColor(dark(a)?"#20171A":"#FBF5F4");}
-    static int ink(Activity a){return Color.parseColor(dark(a)?"#FBEEF0":"#321E24");}
+    static void theme(Activity a){a.setTheme(dark(a)?R.style.CanvasDark:R.style.CanvasLight);}
+    static int bg(Context a){return a.getColor(dark(a)?R.color.canvas_dark_background:R.color.canvas_light_background);}
+    static int ink(Context a){return a.getColor(dark(a)?R.color.canvas_dark_text:R.color.canvas_light_text);}
     static void bars(Activity a,View content){
         int bg=bg(a);
         a.getWindow().setStatusBarColor(bg); a.getWindow().setNavigationBarColor(bg);

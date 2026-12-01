@@ -1,5 +1,8 @@
 'use strict';
 (() => {
+  const theme = new URLSearchParams(location.search).get('theme');
+  document.documentElement.dataset.theme = theme === 'dark' || theme === 'light' ? theme :
+    (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   const controls = document.getElementById('controls');
   const section = document.getElementById('section');
   const frame = document.getElementById('pages');

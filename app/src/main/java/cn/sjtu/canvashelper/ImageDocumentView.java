@@ -40,10 +40,12 @@ final class ImageDocumentView extends WebView {
                 return new WebResourceResponse("text/plain", "UTF-8", new ByteArrayInputStream(new byte[0]));
             }
         });
-        String bg = Screen.dark(activity) ? "#20171a" : "#fbf5f4";
+        boolean dark = Screen.dark(activity);
+        String bg = dark ? "#101010" : "#fafafa";
+        String ink = dark ? "#f5f5f5" : "#202020";
         String html = "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>" +
             "<meta http-equiv=Content-Security-Policy content=\"default-src 'none'; img-src 'self'; style-src 'unsafe-inline'\">" +
-            "<style>body{margin:0;background:"+bg+"}img{display:block;width:100vw;height:100vh;object-fit:contain;color:#a75565}</style>" +
+            "<style>body{margin:0;background:"+bg+"}img{display:block;width:100vw;height:100vh;object-fit:contain;color:"+ink+"}</style>" +
             "<img alt='设备无法显示该图片，可下载原件查看' src='/original'>";
         loadDataWithBaseURL(ORIGIN + "/", html, "text/html", "UTF-8", null);
     }

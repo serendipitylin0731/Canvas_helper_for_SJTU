@@ -31,10 +31,10 @@ final class PreviewText {
             .append("<meta name='viewport' content='width=device-width,initial-scale=1'>")
             .append("<meta http-equiv='Content-Security-Policy' content=\"default-src 'none';style-src 'unsafe-inline'\">")
             .append("<style>:root{color-scheme:").append(dark ? "dark" : "light").append("}body{margin:14px;")
-            .append(dark ? "background:#20171a;color:#fbeef0;" : "background:#fffcfc;color:#321e24;")
+            .append(dark ? "background:#101010;color:#f5f5f5;" : "background:#fafafa;color:#202020;")
             .append("font:16px/1.55 sans-serif}pre{white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4;font:14px/1.6 monospace}")
             .append(".scroll{overflow-x:auto}table{border-collapse:collapse;min-width:100%}td,th{border:1px solid ")
-            .append(dark ? "#563b44" : "#dfcbd0")
+            .append(dark ? "#414141" : "#d6d6d6")
             .append(";padding:6px 10px;vertical-align:top;text-align:left;white-space:pre-wrap;min-width:2em;max-width:26em;overflow-wrap:anywhere}")
             .append(".note{font-size:14px}</style></head><body>");
         if (type.equals("zip") || type.equals("jar")) {

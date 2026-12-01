@@ -48,6 +48,7 @@ public final class AcademicLoginActivity extends Activity {
     private final Runnable watch = this::watchPage;
 
     @Override public void onCreate(Bundle saved) {
+        Screen.theme(this);
         super.onCreate(saved);
         setResult(RESULT_CANCELED);
         kind = getIntent().getStringExtra("kind");

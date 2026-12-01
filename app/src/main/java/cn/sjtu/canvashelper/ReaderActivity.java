@@ -37,6 +37,7 @@ public final class ReaderActivity extends Activity {
     private boolean downloadCookies, openAfterSave;
 
     @Override public void onCreate(Bundle state) {
+        Screen.theme(this);
         super.onCreate(state);
         Intent i = getIntent();
         name = i.getStringExtra("name");

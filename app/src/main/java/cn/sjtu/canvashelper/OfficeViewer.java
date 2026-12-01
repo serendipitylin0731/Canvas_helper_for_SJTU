@@ -29,6 +29,7 @@ public final class OfficeViewer extends WebView {
     public OfficeViewer(Context context, File document, String name, Consumer<WebView> rendererLost) {
         super(context);
         this.document = document;
+        setBackgroundColor(Screen.bg(context));
         getSettings().setJavaScriptEnabled(true);
         getSettings().setAllowFileAccess(false);
         getSettings().setAllowContentAccess(false);
@@ -51,7 +52,8 @@ public final class OfficeViewer extends WebView {
                 return req.isForMainFrame() || !"blob".equals(req.getUrl().getScheme());
             }
         });
-        loadUrl(ORIGIN + "/index.html#" + Uri.encode(name));
+        String theme = Screen.dark(context) ? "dark" : "light";
+        loadUrl(ORIGIN + "/index.html?theme=" + theme + "#" + Uri.encode(name));
     }
 
     private WebResourceResponse serve(String path) {

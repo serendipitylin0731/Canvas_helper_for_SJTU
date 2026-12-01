@@ -37,6 +37,7 @@ public final class MainActivity extends Activity {
     private volatile int academicCall=-1;
 
     @Override public void onCreate(Bundle saved) {
+        Screen.theme(this);
         super.onCreate(saved);
         frame=new FrameLayout(this);
         setContentView(frame);
@@ -47,6 +48,7 @@ public final class MainActivity extends Activity {
     private void initWeb(){
         verified=false;
         web=new WebView(this);
+        web.setBackgroundColor(Screen.bg(this));
         frame.addView(web);
         Screen.bars(this,frame);
         WebSettings s=web.getSettings();
@@ -196,7 +198,7 @@ public final class MainActivity extends Activity {
                     case "theme":{
                         String t=a.getString("value");if(!Arrays.asList("system","dark","light").contains(t))throw new IOException("主题无效");
                         Vault.prefs(MainActivity.this).edit().putString("theme",t).apply();
-                        runOnUiThread(()->Screen.bars(MainActivity.this,frame));result=state();break;
+                        runOnUiThread(MainActivity.this::refreshTheme);result=state();break;
                     }
                     case "remind":{
                         boolean on=a.getBoolean("on");
@@ -307,8 +309,13 @@ public final class MainActivity extends Activity {
             if(call!=-1)reply(call,ok,null);
         }
     }
+    private void refreshTheme(){
+        Screen.theme(this);
+        Screen.bars(this,frame);
+        if(web!=null)web.setBackgroundColor(Screen.bg(this));
+    }
     @Override public void onConfigurationChanged(Configuration config){
-        super.onConfigurationChanged(config);Screen.bars(this,frame);
+        super.onConfigurationChanged(config);refreshTheme();
         if(ready)web.evaluateJavascript("window.systemTheme("+Screen.dark(this)+")",null);
     }
     private void pageVisibility(){if(ready && web!=null)web.evaluateJavascript("window.appVisibility && window.appVisibility("+visible+")",null);}

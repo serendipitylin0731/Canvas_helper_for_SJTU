@@ -1,10 +1,32 @@
-<resources>
-    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <color name="canvas_light_background">#FAFAFA</color>
+    <color name="canvas_light_text">#202020</color>
+    <color name="canvas_dark_background">#101010</color>
+    <color name="canvas_dark_text">#F5F5F5</color>
+
+    <style name="CanvasLight" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#A51D38</item>
+        <item name="android:colorAccent">#C8161E</item>
+        <item name="android:colorBackground">@color/canvas_light_background</item>
         <item name="android:windowLightStatusBar">true</item>
-        <item name="android:statusBarColor">#FBF5F4</item>
-        <item name="android:navigationBarColor">#FBF5F4</item>
-        <item name="android:windowBackground">#FBF5F4</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
+        <item name="android:statusBarColor">@color/canvas_light_background</item>
+        <item name="android:navigationBarColor">@color/canvas_light_background</item>
+        <item name="android:windowBackground">@color/canvas_light_background</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/canvas_light_background</item>
     </style>
+
+    <style name="CanvasDark" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#FF656B</item>
+        <item name="android:colorBackground">@color/canvas_dark_background</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+        <item name="android:statusBarColor">@color/canvas_dark_background</item>
+        <item name="android:navigationBarColor">@color/canvas_dark_background</item>
+        <item name="android:windowBackground">@color/canvas_dark_background</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/canvas_dark_background</item>
+    </style>
+
+    <style name="AppTheme" parent="CanvasLight"/>
 </resources>

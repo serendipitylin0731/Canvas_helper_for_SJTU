@@ -30,6 +30,7 @@ public final class RecordingPlayerActivity extends Activity {
     private float left=.96f, top=.04f;
 
     @Override public void onCreate(Bundle saved) {
+        Screen.theme(this);
         super.onCreate(saved);
         root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
         LinearLayout header=new LinearLayout(this); header.setGravity(Gravity.CENTER_VERTICAL);

@@ -21,7 +21,7 @@ export function decode(odr, bytes, name, width) {
   const doc = odr.open(bytes, {
     name, viewportWidth: width, viewportMode: odr.enums.HtmlViewportMode.fit_width_by_view,
     pageLayout: odr.enums.HtmlPageLayout.continuous, editable: false, allowExternalContent: false,
-    embedImages: true, lazyLayout: false, spreadsheetGrid: false, keyboardNavigation: false
+    colorScheme: odr.enums.HtmlColorScheme.light, embedImages: true, lazyLayout: false, spreadsheetGrid: false, keyboardNavigation: false
   });
   try {
     if (doc.isPasswordEncrypted()) throw new Error('此文件已加密，请下载后用 Office 打开');
