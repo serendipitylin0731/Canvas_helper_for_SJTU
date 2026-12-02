@@ -140,6 +140,7 @@ document.addEventListener('visibilitychange',updateMotion);
 if(document.hidden)updateMotion();
 function go(page,props={}){stack.push({page,...props});render();}
 function root(page){stack=[{page}];render();}
+if(webWorkspace)document.querySelector('#workspace-home').addEventListener('click',()=>root('home'));
 window.back=()=>{
   const dialog=document.querySelector('#confirm');
   if(dialog.open){dialog.close();return true;}
@@ -323,7 +324,11 @@ function render(){
   main.replaceChildren();topBar.replaceChildren();nav.replaceChildren();window.scrollTo(0,0);
   if(webWorkspace)workspaceHeader(r);
   else if(stack.length>1){const b=button('',()=>window.back(),'back');b.append(icon('back'),el('span','','返回'));topBar.append(b);}
-  else {const brand=el('div','brand'),mark=el('span','brand-mark');mark.append(icon('book'));brand.append(mark,el('span','','Canvas Helper'));topBar.append(brand);}
+  else {
+    const brand=state.connected?button('',()=>root('home'),'brand'):el('div','brand');
+    if(state.connected)brand.setAttribute('aria-label','返回首页');
+    const mark=el('span','brand-mark');mark.append(icon('book'));brand.append(mark,el('span','','Canvas Helper'));topBar.append(brand);
+  }
   if(!state.connected&&!state.browserDirect){
     if(window.DesktopWindow&&r.page==='settings')settings();
     else {
@@ -559,9 +564,10 @@ function assignmentIndex(course,store){
   return memo('assignment-index/'+course,async()=>{
     const groups=await call('api',{path:M.assignmentListPath(course),list:true});
     return groups.flatMap(group=>(group.assignments||[]).filter(a=>a.published!==false).map(a=>{
-      const {id,name,due_at,lock_at,points_possible,grading_type}=a;
-      const {score,grade,workflow_state,submitted_at,excused}=a.submission||{};
-      return {id,name,due_at,lock_at,points_possible,grading_type,submission:{score,grade,workflow_state,submitted_at,excused}};
+      const {id,name,due_at,lock_at,points_possible,grading_type,submission_types}=a;
+      const {score,grade,workflow_state,submitted_at,excused,missing,late_policy_status}=a.submission||{};
+      return {id,name,due_at,lock_at,points_possible,grading_type,submission_types,
+        submission:a.submission && {score,grade,workflow_state,submitted_at,excused,missing,late_policy_status}};
     }));
   },store);
 }
@@ -626,25 +632,25 @@ async function preloadCourseDirectories(list){
 const courseName=c=>courses.find(x=>x.id===Number(c))?.name||'课程';
 const teachers=c=>(c.teachers||[]).map(t=>t.display_name||t.name).filter(Boolean).join('、');
 const exact=t=>t?new Date(t).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'long',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'未设截止日期';
-function chip(t){
-  const d=M.due(t),b=el('span','chip '+d.tone);b.dataset.due=t||'';b.append(icon('clock'),el('span','',d.label));return b;
+function paintDeadline(b){
+  const d=M.due(b.dataset.due,Date.now(),b.dataset.submission);
+  b.className='chip '+d.tone;b.lastChild.textContent=d.label;
+}
+function chip(t,assignment){
+  const b=el('span');b.dataset.due=t||'';b.dataset.submission=M.submissionStatus(assignment);
+  b.append(icon('clock'),el('span'));paintDeadline(b);return b;
 }
 function taskCard(host,item){
   const b=button('',()=>item.a.id&&item.c?go('assignment',{c:item.c,a:item.a.id}):openWeb(item.url,item.title,item.c),'task');
   b.dataset.target=item.a.id&&item.c?item.c+'/'+item.a.id:item.url||'';
-  b.append(el('div','meta',item.name),el('h3','',item.title),chip(item.due));
-  if(item.score)b.append(el('strong','score',item.score));host.append(b);
+  b.append(el('div','meta',item.name),el('h3','',item.title),chip(item.due,item.a));
+  if(item.score)b.append(scoreElement('strong',item.score));host.append(b);
 }
 function dashboardTasks(host){
   const zone=el('div');host.append(zone);
   let todos=null,byCourse=new Map(),sequence=0;
   const paint=()=>updateSection(zone,view=>{
-    const extra=new Map([...byCourse.values()].flat().map(row=>[row.course_id+'/'+row.assignment.id,row]));
-    const rows=(todos||[]).map(row=>{
-      const key=row.course_id+'/'+row.assignment?.id,entry=extra.get(key);extra.delete(key);
-      return entry?{...row,assignment:{...entry.assignment,...row.assignment,lock_at:row.assignment.lock_at||entry.assignment.lock_at}}:row;
-    });
-    const tasks=M.todoRows([...rows,...extra.values()]);section(view,'近期待办',tasks.length);
+    const tasks=M.todoRows(todos||[],byCourse);section(view,'近期待办',tasks.length);
     if(!tasks.length)empty(view,'控制面板暂时没有待办事项。');tasks.forEach(t=>taskCard(view,t));
   });
   async function read(store,refresh){
@@ -659,8 +665,7 @@ function dashboardTasks(host){
         if(!active())return false;
         try{
           const heads=await assignmentIndex(course.id,store);
-          next.set(course.id,heads.filter(a=>!a.due_at&&a.lock_at&&M.assignmentStatus(a)==='进行中')
-            .map(assignment=>({course_id:course.id,context_name:course.name,assignment})));
+          next.set(course.id,{name:course.name,assignments:heads});
         }catch(_){if(byCourse.has(course.id))next.set(course.id,byCourse.get(course.id));}
       }
       if(!active())return false;byCourse=next;return paint()||changed;
@@ -925,10 +930,11 @@ function assignmentPage(r){
       const material=el('div');material.dataset.chatMaterial='';host.append(material);
       const submission=webWorkspace?el('section','workspace-panel assignment-submission'):host;
       if(webWorkspace){host.classList.add('workspace-assignment');host.append(submission);}
-      heading(material,a.name,courseName(r.c));material.append(chip(M.deadline(a)),el('p','half-note',(a.due_at?'截止时间':a.lock_at?'可提交至':'截止时间')+' · '+exact(M.deadline(a))));
+      heading(material,a.name,courseName(r.c));material.append(chip(M.deadline(a),a),el('p','half-note',(a.due_at?'截止时间':a.lock_at?'可提交至':'截止时间')+' · '+exact(M.deadline(a))));
       section(material,'作业内容');if(a.description)material.append(article(a.description,r.c,a.html_url));else empty(material,'老师未填写作业说明。');
       if(a.attachments?.length){section(material,'相关文件',a.attachments.length);const box=el('div','box');material.append(box);a.attachments.forEach(f=>infoRow(box,f.display_name||f.filename,size(f.size),'file',()=>openFile(r.c,f.id)).dataset.file=f.id);}
-      const sub=a.submission||{};section(submission,'我的提交');submission.append(el('p','half-note',sub.submitted_at?'已提交 · '+exact(sub.submitted_at):sub.excused?'已免交':'尚未提交'));
+      const sub=a.submission||{},status=M.submissionStatus(a);section(submission,'我的提交');
+      submission.append(el('p','half-note',status==='已提交'&&sub.submitted_at?status+' · '+exact(sub.submitted_at):status));
       const scores=el('div','box');gradeRow(scores,'作业评分','',M.assignmentScore(a));submission.append(scores);
       if(sub.attachments?.length){const box=el('div','box');submission.append(box);sub.attachments.forEach(f=>infoRow(box,f.display_name||f.filename,'已提交附件','file',()=>openFile(r.c,f.id)).dataset.file=f.id);}
       if(state.browserDirect && a.submission_types?.includes('online_upload') && !a.locked_for_user)submission.append(el('p','half-note','请在 Canvas 作业原页提交附件。'));
@@ -1511,7 +1517,7 @@ function workspaceGrades(host,rows){
   head.append(header);
   for(const g of rows){
     const row=el('tr'),title=el('th','',g.kcmc);title.scope='row';
-    row.append(title,el('td','',g.xf??'—'),el('td','',g.cj??'未公布'));body.append(row);
+    row.append(title,el('td','',g.xf??'—'),scoreElement('td',g.cj??'未公布',100));body.append(row);
   }
   table.append(head,body);box.append(table);host.append(box);
 }
@@ -1532,7 +1538,7 @@ function grades(){
         if(webWorkspace)workspaceGrades(host,list);
         else{
           const box=el('div','box');host.append(box);
-          list.forEach(g=>gradeRow(box,g.kcmc,g.xf!=null?'学分 '+g.xf:'',g.cj??'未公布'));
+          list.forEach(g=>gradeRow(box,g.kcmc,g.xf!=null?'学分 '+g.xf:'',g.cj??'未公布',100));
         }
       }
     }
@@ -1555,21 +1561,27 @@ function courseScores(r){
     const e=list.find(c=>c.id===Number(r.c))?.enrollments?.find(x=>/student/i.test(x.type||''))||{};
     return host=>{
       const box=el('div','box');host.append(box);
-      gradeRow(box,'当前评分','Canvas 课程评分',grades.current_score??grades.current_grade??e.computed_current_score??e.computed_current_grade??'未公布');
-      gradeRow(box,'课程总评','Canvas 课程评分',grades.final_score??grades.final_grade??e.computed_final_score??e.computed_final_grade??'未公布');
+      gradeRow(box,'当前评分','Canvas 课程评分',grades.current_score??grades.current_grade??e.computed_current_score??e.computed_current_grade??'未公布',100);
+      gradeRow(box,'课程总评','Canvas 课程评分',grades.final_score??grades.final_grade??e.computed_final_score??e.computed_final_grade??'未公布',100);
     };
   });
   gradeDetail(r);
 }
-function gradeRow(box,title,sub,score,fn){
+function scoreElement(tag,value,total){
+  const node=el(tag,'score',String(value));
+  const tone=M.scoreTone(value,total);
+  if(tone)node.classList.add(tone);
+  return node;
+}
+function gradeRow(box,title,sub,score,total,fn){
   const b=fn?button('',fn,'grade'):el('div','grade'),body=el('div');
-  body.append(el('h3','',title));if(sub)body.append(el('small','',sub));b.append(body,el('span','score',String(score)));box.append(b);return b;
+  body.append(el('h3','',title));if(sub)body.append(el('small','',sub));b.append(body,scoreElement('span',score,total));box.append(b);return b;
 }
 function gradeDetail(r){
   section(main,'各项作业评分');
   loading(main,async store=>{const rows=await assignmentIndex(r.c,store);return host=>{
     if(!rows.length)empty(host,'这门课程没有公布作业评分。');const box=el('div','box');host.append(box);
-    [...rows].sort(M.byName).forEach(a=>gradeRow(box,a.name,'',M.assignmentScore(a),()=>go('assignment',{c:r.c,a:a.id})).dataset.assignment=a.id);
+    [...rows].sort(M.byName).forEach(a=>gradeRow(box,a.name,'',M.assignmentScore(a),undefined,()=>go('assignment',{c:r.c,a:a.id})).dataset.assignment=a.id);
   };});
 }
 function settings(){
@@ -1594,9 +1606,7 @@ function handleIncoming(){
   if(p==='share'){go('share');return;}
   const m=/^assignment\/(\d+)\/(\d+)$/.exec(p);if(m)go('assignment',{c:Number(m[1]),a:Number(m[2])});
 }
-setInterval(()=>{for(const e of document.querySelectorAll('[data-due]')){
-  const d=M.due(e.dataset.due);e.className='chip '+d.tone;e.lastChild.textContent=d.label;
-}},15000);
+setInterval(()=>document.querySelectorAll('[data-due]').forEach(paintDeadline),15000);
 async function startApp(){
   try{
     const saved=await call('state');

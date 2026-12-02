@@ -1,6 +1,8 @@
 package cn.sjtu.canvashelper;
 
+import android.content.Context;
 import android.webkit.CookieManager;
+import android.webkit.WebSettings;
 import android.os.Handler;
 import android.os.Looper;
 import org.json.*;
@@ -18,8 +20,17 @@ final class Academic {
     static final String SCORE="/cjcx/cjcx_cxDgXscj.html?doType=query&gnmkdm=N305005";
     static final String LESSON="/kbcx/xskbcx_cxXsKb.html?gnmkdm=N2151";
 
+    private final String userAgent;
+
+    Academic(Context context) {
+        userAgent=WebSettings.getDefaultUserAgent(context);
+    }
+
     private static final class LoginRequired extends IOException {
         LoginRequired(){super("请重新登录教学信息服务网");}
+    }
+    private static final class QueryUnavailable extends IOException {
+        QueryUnavailable(String message){super(message);}
     }
     private static int[] currentTerm() {
         java.time.LocalDate now=java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai"));
@@ -28,7 +39,7 @@ final class Academic {
     }
 
     /** Opportunistic startup sync. Interactive school login remains an explicit user action. */
-    static JSONObject resume(String userAgent, BooleanSupplier current, boolean freshPortal, String student) throws Exception {
+    JSONObject resume(BooleanSupplier current, boolean freshPortal, String student) throws Exception {
         if (!current.getAsBoolean()) return null;
         CookieManager jar=CookieManager.getInstance();
         AcademicRecovery session=new AcademicRecovery(jar::getCookie,current,userAgent,freshPortal);
@@ -58,32 +69,39 @@ final class Academic {
         finally { commit.cancel(false); }
     }
 
-    static boolean hasSession(String kind, String student) throws Exception {
+    boolean hasSession(String kind, String student) throws Exception {
+        boolean scores="grades".equals(kind);
         try{
-            if ("grades".equals(kind)) {
-                JSONArray sample=gradePage(1,1,null).getJSONArray("items");
-                if(sample.length()>0) verifyOwner(sample.optJSONObject(0),student);
-            }
-            else {
-                int[] term=currentTerm();
-                lessons(term[0],term[1],student);
-            }
+            try { checkAccess(scores,student); }
+            catch(QueryUnavailable unavailable) { checkAccess(!scores,student); }
             return true;
         }catch(LoginRequired e){return false;}
+    }
+    private void checkAccess(boolean scores,String student) throws Exception {
+        if(scores){
+            JSONArray sample=gradePage(1,1,null).getJSONArray("items");
+            if(sample.length()>0) verifyOwner(sample.optJSONObject(0),student);
+        }else{
+            int[] term=currentTerm();
+            lessons(term[0],term[1],student);
+        }
     }
     static boolean expired(int status,String sessionStatus) {
         // The SJTU portal returns 901 with an empty body for expired AJAX sessions.
         return status==401 || status==901 || status/100==3 || "timeout".equalsIgnoreCase(sessionStatus);
     }
-    private static JSONObject gradePage(int page,int size,AcademicRecovery session) throws Exception {
+    private JSONObject gradePage(int page,int size,AcademicRecovery session) throws Exception {
         return query(SCORE,"xnm=&xqm=&_search=false&queryModel.showCount="+size+"&queryModel.currentPage="+page+"&queryModel.sortName=&queryModel.sortOrder=asc",session);
     }
-    private static JSONObject query(String path,String body,AcademicRecovery session) throws Exception {
+    private JSONObject query(String path,String body,AcademicRecovery session) throws Exception {
         String cookie=session==null ? CookieManager.getInstance().getCookie(SITE+path) : session.header(SITE+path);
         if(cookie==null || cookie.isEmpty()) throw new LoginRequired();
         HttpURLConnection h=Canvas.open(new URL(SITE+path));
         try {
             if(session!=null)session.configure(h);
+            h.setRequestProperty("User-Agent",userAgent);
+            h.setRequestProperty("Origin",SITE);
+            h.setRequestProperty("Accept","application/json, text/javascript, */*; q=0.01");
             h.setRequestMethod("POST"); h.setDoOutput(true);
             h.setRequestProperty("Content-Type","application/x-www-form-urlencoded; charset=UTF-8");
             h.setRequestProperty("Cookie",cookie); h.setRequestProperty("Referer",SITE+"/");
@@ -91,38 +109,39 @@ final class Academic {
             try(OutputStream out=h.getOutputStream()){ out.write(body.getBytes(UTF_8)); }
             int status=h.getResponseCode();
             if(expired(status,h.getHeaderField("sessionstatus")))throw new LoginRequired();
-            Canvas.check(h);
+            if(status<200 || status>=300)throw new QueryUnavailable("教务查询返回 HTTP "+status+"，请检查学校服务或访问权限。");
             try(InputStream in=h.getInputStream()) {
                 String text=Canvas.read(in,8*1024*1024);
-                if(text.contains("/jaccountlogin") || text.contains("login_slogin.html"))throw new LoginRequired();
+                if(text.trim().startsWith("<") && (text.contains("jaccount.sjtu.edu.cn") ||
+                    text.contains("/jaccountlogin") || text.contains("login_slogin.html")))throw new LoginRequired();
                 JSONObject result=new JSONObject(text);
-                if(result.optJSONArray(path.equals(LESSON) ? "kbList" : "items")!=null){
-                    List<String> updates=AcademicEntry.readCookies(h);
-                    if(session!=null)session.receive(SITE+path,updates);
-                    else {
-                        // A check started before the OAuth callback must never restore an older session.
-                        CookieManager jar=CookieManager.getInstance();
-                        if(cookie.equals(jar.getCookie(SITE+path)))
-                            for(String value:updates)jar.setCookie(SITE+path,value);
-                    }
+                if(result.optJSONArray(path.equals(LESSON) ? "kbList" : "items")==null)
+                    throw new QueryUnavailable("教务未返回"+(path.equals(LESSON)?"课表":"成绩")+"列表，请检查查询权限或稍后重试。");
+                List<String> updates=AcademicEntry.readCookies(h);
+                if(session!=null)session.receive(SITE+path,updates);
+                else {
+                    // A check started before the OAuth callback must never restore an older session.
+                    CookieManager jar=CookieManager.getInstance();
+                    if(cookie.equals(jar.getCookie(SITE+path)))
+                        for(String value:updates)jar.setCookie(SITE+path,value);
                 }
                 return result;
             }
-            catch(JSONException e) { throw new IOException("教务网未返回查询结果，请检查 jAccount 登录状态"); }
+            catch(JSONException e) { throw new QueryUnavailable("教务查询未返回有效数据，请稍后重试。"); }
         } finally { h.disconnect(); }
     }
-    static JSONArray grades(String student) throws Exception { return grades(null,student); }
+    JSONArray grades(String student) throws Exception { return grades(null,student); }
 
-    private static void verifyOwner(JSONObject data,String expected) throws IOException {
-        if(data==null || expected.isEmpty())return;
-        for(String key:new String[]{"xh","XH","xh_id","XH_ID"}){
-            String actual=data.optString(key,"");
-            if(!actual.isEmpty() && !"null".equals(actual) && !expected.equals(actual))
-                throw new IOException("教务账号与当前 Canvas 账号不同，请退出后重新登录");
-        }
+    private static String studentNumber(JSONObject data) {
+        return data==null ? "" : AcademicIdentity.number(data.optString("xh"),data.optString("XH"),
+            data.optString("xh_id"),data.optString("XH_ID"));
     }
 
-    private static JSONArray grades(AcademicRecovery session,String student) throws Exception {
+    private static void verifyOwner(JSONObject data,String expected) throws IOException {
+        AcademicIdentity.verify(studentNumber(data),expected);
+    }
+
+    private JSONArray grades(AcademicRecovery session,String student) throws Exception {
         JSONArray out=new JSONArray();
         for(int page=1;;page++) {
             JSONObject j=gradePage(page,100,session);
@@ -139,13 +158,13 @@ final class Academic {
         }
         return out;
     }
-    static JSONObject lessons(int year,int part,String student) throws Exception {
+    JSONObject lessons(int year,int part,String student) throws Exception {
         JSONObject data=lessons(year,part,null,student);
         data.remove("_schoolStudent");
         return data;
     }
 
-    private static JSONObject lessons(int year,int part,AcademicRecovery session,String student) throws Exception {
+    private JSONObject lessons(int year,int part,AcademicRecovery session,String student) throws Exception {
         if(year<1980 || year>2100 || !(part==3 || part==12 || part==16)) throw new IOException("学期参数无效");
         JSONObject j=query(LESSON,"xnm="+year+"&xqm="+part+"&kzlx=ck",session);
         JSONArray list=j.getJSONArray("kbList"), out=new JSONArray();
@@ -158,11 +177,7 @@ final class Academic {
         JSONObject info=j.optJSONObject("xsxx");
         verifyOwner(info,student);
         String start=info==null ? "" : info.optString("xqksrq","");
-        String confirmed="";
-        if(info!=null)for(String key:new String[]{"xh","XH","xh_id","XH_ID"}){
-            String value=info.optString(key,"");
-            if(value.matches("[A-Za-z0-9_-]{4,32}") && !"null".equals(value)){confirmed=value;break;}
-        }
+        String confirmed=studentNumber(info);
         return new JSONObject().put("lessons",out).put("start",j.optString("xqksrq",start)).put("_schoolStudent",confirmed);
     }
 }

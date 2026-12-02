@@ -14,11 +14,8 @@ import android.webkit.*;
 import android.widget.*;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
-import java.util.List;
-import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 
 /** School login uses the same cookie store as subsequent academic queries. */
 public final class AcademicLoginActivity extends Activity {
@@ -40,18 +37,22 @@ public final class AcademicLoginActivity extends Activity {
     private ProgressBar progress;
     private Button changeEntry;
     private WebView browser;
-    private Future<?> handshake;
     private String kind;
+    private Academic academic;
     private boolean portal, checking, verifyAgain, handedOff, probing, failed;
     private int page, verifiedPage = -1, verifiedFinish = -1;
     private String entryReason = "", stage = "";
     private final Runnable watch = this::watchPage;
+    private final Runnable recheck = () -> { if (portalDocument()) verify(false); };
+    private int remainingChecks;
+
 
     @Override public void onCreate(Bundle saved) {
         Screen.theme(this);
         super.onCreate(saved);
         setResult(RESULT_CANCELED);
         kind = getIntent().getStringExtra("kind");
+        academic = new Academic(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         LinearLayout buttons = new LinearLayout(this);
@@ -88,8 +89,8 @@ public final class AcademicLoginActivity extends Activity {
     }
 
     private void resetView() {
-        if (handshake != null) { handshake.cancel(true); handshake = null; }
         handler.removeCallbacks(watch);
+        handler.removeCallbacks(recheck);
         WebView old = browser;
         browser = null;
         if (old != null) {
@@ -109,51 +110,9 @@ public final class AcademicLoginActivity extends Activity {
         stage = portal ? "教务登录页" : "统一认证入口";
         changeEntry.setText(portal ? "改用统一认证入口" : "改用教务登录页");
         progress.setVisibility(View.VISIBLE);
-        status(portal ? "正在打开教务登录页…" : "正在获取学校登录地址…");
         scheduleWatch();
-        int attempt = load.attempt;
-        if (portal) {
-            handler.post(() -> { if (current(attempt)) openPage(PORTAL_LOGIN); });
-            return;
-        }
-        handshake = io.submit(() -> {
-            try {
-                CookieManager jar = CookieManager.getInstance();
-                AcademicEntry.Result result = AcademicEntry.fetch(jar::getCookie,
-                    WebSettings.getDefaultUserAgent(getApplicationContext()));
-                runOnUiThread(() -> { if (current(attempt)) installCookies(attempt, result); });
-            } catch (Exception e) {
-                String reasonText = e instanceof UnknownHostException ? "无法解析学校域名" :
-                    e instanceof SocketTimeoutException ? "学校连接超时" : "统一认证入口连接失败";
-                runOnUiThread(() -> { if (current(attempt)) problem(reasonText); });
-            }
-        });
-    }
-
-    private boolean current(int attempt) {
-        return load.attempt == attempt && !failed && !isFinishing() && !isDestroyed();
-    }
-
-    private void installCookies(int attempt, AcademicEntry.Result result) {
-        CookieManager jar = CookieManager.getInstance();
-        jar.setAcceptCookie(true);
-        int total = 0;
-        for (List<String> values : result.cookies.values()) total += values.size();
-        if (total == 0) { openPage(result.url); return; }
-        int[] pending = {total};
-        boolean[] accepted = {true};
-        for (Map.Entry<String,List<String>> entry : result.cookies.entrySet()) {
-            for (String value : entry.getValue()) {
-                jar.setCookie(entry.getKey(), value, ok -> {
-                    if (!current(attempt)) return;
-                    if (!Boolean.TRUE.equals(ok)) accepted[0] = false;
-                    if (--pending[0] == 0) {
-                        if (accepted[0]) openPage(result.url);
-                        else problem("学校登录会话未能保存");
-                    }
-                });
-            }
-        }
+        // Keep the original OAuth request, redirect state and callback in one browser session.
+        openPage(portal ? PORTAL_LOGIN : AcademicEntry.ENTRY);
     }
 
     private void openPage(String url) {
@@ -184,7 +143,7 @@ public final class AcademicLoginActivity extends Activity {
             if (v != browser) return true;
             Uri u = req.getUrl();
             if ("https".equalsIgnoreCase(u.getScheme())) return false;
-            if (upgradeCallback(v, req)) return true;
+            if (upgradePortalUrl(v, req)) return true;
             if (isAppHandoff(v.getUrl(), u)) {
                 try {
                     startActivity(new Intent(Intent.ACTION_VIEW, u).addCategory(Intent.CATEGORY_BROWSABLE));
@@ -202,6 +161,8 @@ public final class AcademicLoginActivity extends Activity {
         @Override public void onPageStarted(WebView v, String url, Bitmap icon) {
             if (v != browser || failed) return;
             page++;
+            remainingChecks = 4;
+            handler.removeCallbacks(recheck);
             probing = false;
             progress.setVisibility(View.VISIBLE);
             if (load.navigating(SystemClock.elapsedRealtime())) scheduleWatch();
@@ -211,7 +172,7 @@ public final class AcademicLoginActivity extends Activity {
         @Override public void onPageFinished(WebView v, String url) { inspect(v, url, true); }
 
         @Override public void onReceivedError(WebView v, WebResourceRequest req, WebResourceError error) {
-            if (v != browser || failed || !req.isForMainFrame() || upgradeCallback(v, req)) return;
+            if (v != browser || failed || !req.isForMainFrame() || upgradePortalUrl(v, req)) return;
             problem("无法连接 " + req.getUrl().getHost() + "（网络错误 " + error.getErrorCode() + "）");
         }
 
@@ -229,9 +190,9 @@ public final class AcademicLoginActivity extends Activity {
         }
     }
 
-    private boolean upgradeCallback(WebView view, WebResourceRequest req) {
+    private boolean upgradePortalUrl(WebView view, WebResourceRequest req) {
         if (!req.isForMainFrame() || !"GET".equals(req.getMethod())) return false;
-        String secured = AcademicNavigation.secureCallback(req.getUrl().toString());
+        String secured = AcademicNavigation.securePortalUrl(req.getUrl().toString());
         if (secured == null) return false;
         view.loadUrl(secured);
         return true;
@@ -257,6 +218,12 @@ public final class AcademicLoginActivity extends Activity {
             verifiedPage = page;
             if (finished) verifiedFinish = page;
             verify(false);
+        }
+        if (school && !entry && !portalLogin && finished) {
+            load.displayed();
+            handler.removeCallbacks(watch);
+            progress.setVisibility(View.GONE);
+            return;
         }
         if ((!school && !idp) || entry || !load.waiting || probing) return;
         probing = true;
@@ -310,29 +277,55 @@ public final class AcademicLoginActivity extends Activity {
         }
     }
 
+    private boolean portalDocument() {
+        String url = browser == null ? null : browser.getUrl();
+        if (url == null || isFinishing() || isDestroyed()) return false;
+        Uri uri = Uri.parse(url);
+        return "https".equals(uri.getScheme()) && PORTAL.equals(uri.getHost()) &&
+            uri.getPath() != null && !uri.getPath().contains("login_slogin") &&
+            (!"/jaccountlogin".equals(uri.getPath()) || uri.getQuery() != null);
+    }
+
     private void verify(boolean explicit) {
+        handler.removeCallbacks(recheck);
+        if (!portalDocument()) {
+            if (explicit) status("请先完成 jAccount 认证，返回教学信息服务网后会自动确认。");
+            return;
+        }
         if (checking) { verifyAgain = true; return; }
         checking = true;
         int attempt = load.attempt;
         if (explicit) status("正在确认教务登录状态…");
         io.execute(() -> {
             boolean valid = false;
+            boolean waitForSession = false;
             String message = "尚未检测到教务登录，请完成学校认证。";
             try {
-                valid = Academic.hasSession(kind,Vault.prefs(this).getString("canvasStudent",""));
+                valid = academic.hasSession(kind,Vault.prefs(this).getString("canvasStudent",""));
+                waitForSession = !valid;
                 if (valid) CookieManager.getInstance().flush();
             } catch (Exception e) {
-                message = "教务查询暂时失败，请稍后再检查登录。";
+                if (e instanceof SocketTimeoutException) message = "教务查询超时，请检查网络后重试。";
+                else if (e instanceof UnknownHostException) message = "无法连接教学信息服务网，请检查校园网或 VPN。";
+                else if (e instanceof java.io.IOException && e.getMessage()!=null &&
+                        e.getMessage().startsWith("教务")) message = e.getMessage();
+                else message = "教务未返回有效的查询结果，请稍后重试。";
             }
             boolean success = valid;
+            boolean retry = waitForSession;
             String note = message;
             runOnUiThread(() -> {
                 if (attempt != load.attempt || isFinishing() || isDestroyed()) return;
                 checking = false;
                 if (success) { setResult(RESULT_OK); finish(); }
                 else if (verifyAgain) { verifyAgain = false; verify(true); }
-                else if (explicit || (!load.waiting && browser != null &&
-                        PORTAL.equals(Uri.parse(browser.getUrl() == null ? "" : browser.getUrl()).getHost()))) status(note);
+                else if (portalDocument() || explicit) {
+                    status(note);
+                    if (retry && portalDocument() && remainingChecks > 0) {
+                        remainingChecks--;
+                        handler.postDelayed(recheck, 2000);
+                    }
+                }
             });
         });
     }

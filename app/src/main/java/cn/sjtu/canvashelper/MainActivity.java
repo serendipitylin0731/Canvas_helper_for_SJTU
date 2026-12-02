@@ -30,6 +30,7 @@ public final class MainActivity extends Activity {
     private volatile boolean ready;
     private volatile boolean verified;
     private CanvasSignIn signIn;
+    private Academic academic;
     private CampusCalendarSession campusSession;
     private volatile boolean signingOut;
     private boolean visible;
@@ -45,6 +46,7 @@ public final class MainActivity extends Activity {
         Screen.theme(this);
         super.onCreate(saved);
         frame=new FrameLayout(this);
+        academic=new Academic(this);
         campusSession=new CampusCalendarSession(frame);
         setContentView(frame);
         if(Vault.prefs(this).contains("secret"))Vault.prefs(this).edit().remove("secret").remove("iv").apply();
@@ -372,7 +374,7 @@ public final class MainActivity extends Activity {
                             java.util.function.BooleanSupplier current=()->owner==web && !isDestroyed() && academicCall==-1
                                 && attempt==academicEpoch.get() && scope.equals(prefs.getString("user",""));
                             try{
-                                JSONObject data=Academic.resume(WebSettings.getDefaultUserAgent(MainActivity.this),current,
+                                JSONObject data=academic.resume(current,
                                     prefs.getBoolean("academicNeedsSSO",false),prefs.getString("canvasStudent",""));
                                 synchronized(accountLock){
                                     if(data!=null && current.getAsBoolean()){
@@ -391,7 +393,7 @@ public final class MainActivity extends Activity {
                     case "academicSession":{
                         var p=Vault.prefs(MainActivity.this);
                         result=!p.getBoolean("academicNeedsLink",false) && !p.getBoolean("academicNeedsSSO",false)
-                            && Academic.hasSession(a.optString("kind","schedule"),p.getString("canvasStudent",""));break;
+                            && academic.hasSession(a.optString("kind","schedule"),p.getString("canvasStudent",""));break;
                     }
                     case "scores":
                     case "lessons":{
@@ -399,7 +401,7 @@ public final class MainActivity extends Activity {
                         if (p.getBoolean("academicNeedsLink",false) || p.getBoolean("academicNeedsSSO",false))
                             throw new IOException("请先连接当前账号的教务会话");
                         String student=p.getString("canvasStudent","");
-                        result=op.equals("scores")?Academic.grades(student):Academic.lessons(a.getInt("year"),a.getInt("part"),student);break;
+                        result=op.equals("scores")?academic.grades(student):academic.lessons(a.getInt("year"),a.getInt("part"),student);break;
                     }
                     case "files":result=files();break;
                     case "removeFile":picked.remove(Uri.parse(a.getString("key")));result=files();break;

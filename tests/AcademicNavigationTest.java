@@ -7,13 +7,14 @@ public final class AcademicNavigationTest {
     private static final String HTTPS = "https://i.sjtu.edu.cn/jaccountlogin";
 
     private static void expect(String input, String expected) {
-        if (!Objects.equals(expected, AcademicNavigation.secureCallback(input))) {
+        if (!Objects.equals(expected, AcademicNavigation.securePortalUrl(input))) {
             throw new AssertionError("Unexpected callback handling for " + input);
         }
     }
 
     public static void main(String[] args) {
         expect(HTTP, HTTPS);
+        expect("http://i.sjtu.edu.cn/xtgl/index_initMenu.html", "https://i.sjtu.edu.cn/xtgl/index_initMenu.html");
         String query = "?code=a%2Fb%3D%3d&state=a+b%2Bc%26d%25&state=two#part%2Fone";
         expect(HTTP + query, HTTPS + query);
         expect("HTTP://I.SJTU.EDU.CN:80/jaccountlogin?#", HTTPS + "?#");

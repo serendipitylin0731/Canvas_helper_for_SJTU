@@ -7,7 +7,6 @@ import java.net.URISyntaxException;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -21,60 +20,6 @@ final class AcademicEntry {
 
     interface ConnectionFactory {
         HttpURLConnection open(URL url) throws IOException;
-    }
-
-    static final class Result {
-        final String url;
-        final Map<String,List<String>> cookies;
-
-        Result(String url, Map<String,List<String>> cookies) {
-            this.url = url;
-            this.cookies = Collections.unmodifiableMap(cookies);
-        }
-    }
-
-    static Result fetch(Cookies cookies, String userAgent) throws IOException {
-        return fetch(cookies, userAgent, url -> (HttpURLConnection) url.openConnection());
-    }
-
-    static Result fetch(Cookies cookies, String userAgent, ConnectionFactory connections) throws IOException {
-        Map<String,List<String>> received = new LinkedHashMap<>();
-        URI current = URI.create(ENTRY);
-        for (int hop = 0; ; hop++) {
-            if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException();
-            String address = current.toString();
-            HttpURLConnection connection = connections.open(current.toURL());
-            try {
-                connection.setInstanceFollowRedirects(false);
-                connection.setUseCaches(false);
-                connection.setConnectTimeout(6000);
-                connection.setReadTimeout(7000);
-                connection.setRequestMethod("GET");
-                connection.setRequestProperty("Cache-Control", "no-cache, no-store");
-                connection.setRequestProperty("Pragma", "no-cache");
-                connection.setRequestProperty("Accept", "text/html,application/xhtml+xml");
-                String cookie = cookies.get(address);
-                if (cookie != null && !cookie.isEmpty()) connection.setRequestProperty("Cookie", cookie);
-                if (userAgent != null && !userAgent.isEmpty()) connection.setRequestProperty("User-Agent", userAgent);
-
-                int code = connection.getResponseCode();
-                List<String> setCookies = readCookies(connection);
-                if (!setCookies.isEmpty()) received.put(address, setCookies);
-                if (hop == 1 && code == 200) return new Result(address, received);
-                if (code != 301 && code != 302 && code != 303 && code != 307 && code != 308) {
-                    throw new IOException("学校入口未返回登录跳转（HTTP " + code + "）");
-                }
-                URI next = destination(current, connection.getHeaderField("Location"), hop == 1);
-                if (hop == 0 && "jaccount.sjtu.edu.cn".equalsIgnoreCase(next.getHost())
-                        && "/oauth2/authorize".equals(next.getRawPath())) {
-                    current = next;
-                    continue;
-                }
-                return new Result(next.toString(), received);
-            } finally {
-                connection.disconnect();
-            }
-        }
     }
 
     static List<String> readCookies(HttpURLConnection connection) {
@@ -97,8 +42,9 @@ final class AcademicEntry {
         } catch (URISyntaxException e) {
             throw new IOException("学校入口返回的登录地址无效");
         }
-        if (allowCallback && "http".equalsIgnoreCase(target.getScheme())) {
-            String secured = AcademicNavigation.secureCallback(target.toString());
+        if ("http".equalsIgnoreCase(target.getScheme()) && (allowCallback ||
+                ("i.sjtu.edu.cn".equalsIgnoreCase(current.getHost()) && !"/jaccountlogin".equals(target.getPath())))) {
+            String secured = AcademicNavigation.securePortalUrl(target.toString());
             if (secured != null) target = URI.create(secured);
         }
         String host = target.getHost();

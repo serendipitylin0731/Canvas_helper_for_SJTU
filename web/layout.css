@@ -175,7 +175,7 @@
 .workspace-grades tbody tr:last-child > * { border-bottom: 0; }
 .workspace-grades td { width: 16%; font-variant-numeric: tabular-nums; text-align: end; }
 .workspace-grades th:not(:first-child) { text-align: end; white-space: nowrap; }
-.workspace-grades td:last-child { font-weight: 680; }
+.workspace-grades td.score { font: inherit; font-weight: 680; }
 .workspace-assignment { display: grid; grid-template-columns: minmax(0,1.65fr) minmax(290px,1fr); align-items: start; gap: 24px; }
 .workspace-assignment [data-chat-material] { min-width: 0; }
 .workspace-assignment .article { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 17px 21px; }

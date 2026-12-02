@@ -8,7 +8,8 @@ test('deadline transitions at precisely one and three days',()=>{
     assert.deepEqual(M.due(at(minutes),now),{tone,label});
   }
   assert.equal(M.due(at(4321),now).tone,'calm');
-  assert.equal(M.due(at(0),now).tone,'late');
+  assert.equal(M.due(at(0),now,'未提交').tone,'late');
+  assert.equal(M.due(at(0),now).tone,'plain');
   assert.equal(M.due(null,now).tone,'plain');
 });
 test('Shanghai date and Monday span UTC and year boundaries',()=>{
@@ -163,4 +164,38 @@ test('campus timetable yields to the official term; independent and older calend
   assert.equal(M.campusExtras([{date:wed,startMinute:480,endMinute:580,title:'工程数学'}],scheduled,terms,{}).length,0);
   const empty={'2026-3':{start:mon,lessons:[]}};
   assert.equal(M.campusExtras([rows[2]],[],empty,{}).length,0);
+});
+
+test('only overdue outstanding submissions have the red deadline state, including availability cutoffs',()=>{
+  for(const [submission,status] of [
+    [{workflow_state:'unsubmitted'},'未提交'],[{submitted_at:at(-5),missing:true},'已提交'],
+    [{workflow_state:'pending_review'},'已提交'],[{score:0},'已评分'],[{excused:true,missing:true},'已免交'],
+    [{score:0,missing:true},'未提交'],[{workflow_state:'graded',late_policy_status:'missing'},'未提交'],
+    [undefined,'提交状态待确认']]){
+    const a={lock_at:at(0),submission};
+    assert.equal(M.submissionStatus(a),status);
+    assert.equal(M.due(M.deadline(a),now,status).tone,status==='未提交'?'late':'plain');
+  }
+  assert.equal(M.submissionStatus({submission_types:['none'],submission:{workflow_state:'unsubmitted'}}),'无需提交');
+});
+
+test('home enriches the matching course todo with the student submission without adding unrelated work',()=>{
+  const byCourse=new Map([[1,{name:'课程',assignments:[
+    {id:2,submission:{submitted_at:at(-2)},due_at:at(-1)},
+    {id:3,submission:{workflow_state:'unsubmitted'},due_at:at(-1)},
+    {id:4,lock_at:'2099-01-01',name:'可用期'}
+  ]}]]);
+  const rows=M.todoRows([{course_id:1,assignment:{id:2,name:'作业'}},{course_id:8,assignment:{id:2}},
+    {course_id:1,assignment:{id:3,name:'待交'}}],byCourse);
+  assert.equal(rows.length,4);
+  assert.equal(M.submissionStatus(rows.find(r=>r.title==='作业').a),'已提交');
+  assert.equal(M.submissionStatus(rows.find(r=>r.title==='待交').a),'未提交');
+  assert.equal(M.submissionStatus(rows.find(r=>r.c===8).a),'提交状态待确认');
+});
+
+test('grade colors use the actual denominator, with inclusive 60 and 75 percent boundaries',()=>{
+  for(const [score,total,expected] of [['11.99/20',null,'score-low'],['12/20',null,'score-warning'],
+    ['14.99/20',null,'score-warning'],['15/20',null,''],[0,100,'score-low'],[60,100,'score-warning'],
+    ['74.9%',null,'score-warning'],['75％',null,''],['0/0',null,''],['5',null,''],['A',100,''],['已免交',100,'']])
+    assert.equal(M.scoreTone(score,total),expected,String(score));
 });

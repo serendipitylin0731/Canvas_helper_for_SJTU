@@ -11,12 +11,16 @@ const Model = (() => {
   function add(date,n) { return new Date(Date.parse(date+'T00:00:00Z')+n*day).toISOString().slice(0,10); }
   function weekday(date) { return (new Date(date+'T00:00:00Z').getUTCDay()+6)%7; }
   function monday(date) { return add(date,-weekday(date)); }
-  function due(value, now=Date.now()) {
+  function due(value, now=Date.now(), submission='提交状态待确认') {
     const ms = Date.parse(value)-now;
     if(!Number.isFinite(ms)) return {label:'未设截止日期',tone:'plain'};
-    if(ms<=0) return {label:'已截止 · '+dateFmt.format(new Date(value)),tone:'late'};
-    if(ms<=day) return {label:'剩 '+Math.ceil(ms/60000)+' 分钟',tone:'urgent'};
-    if(ms<=3*day) return {label:'剩 '+Math.ceil(ms/3600000)+' 小时',tone:'soon'};
+    if(ms<=0){
+      const missing=submission==='未提交';
+      return {label:(missing?'已截止未交':'已截止')+' · '+dateFmt.format(new Date(value)),tone:missing?'late':'plain'};
+    }
+    const pending=submission==='未提交'||submission==='提交状态待确认';
+    if(ms<=day) return {label:'剩 '+Math.ceil(ms/60000)+' 分钟',tone:pending?'urgent':'plain'};
+    if(ms<=3*day) return {label:'剩 '+Math.ceil(ms/3600000)+' 小时',tone:pending?'soon':'plain'};
     return {label:dateFmt.format(new Date(value)),tone:'calm'};
   }
   function weeks(raw) {
@@ -229,10 +233,20 @@ const Model = (() => {
   }
   const assignmentListPath = course => 'courses/'+course+'/assignment_groups?include[]=assignments&include[]=submission&exclude_response_fields[]=description&exclude_response_fields[]=rubric';
   const deadline = a => a.due_at || a.lock_at || null;
+  const hasGrade = s => s.score!=null||s.grade!=null&&s.grade!==''||s.workflow_state==='graded';
+  function submissionStatus(a){
+    const s=a.submission||{};
+    if(s.excused)return '已免交';
+    if(s.submitted_at||s.workflow_state==='submitted'||s.workflow_state==='pending_review')return '已提交';
+    if(a.submission_types?.includes('none')||a.submission_types?.includes('not_graded'))return '无需提交';
+    if(s.workflow_state==='unsubmitted'||s.missing===true||s.late_policy_status==='missing')return '未提交';
+    if(hasGrade(s))return '已评分';
+    return '提交状态待确认';
+  }
   function assignmentStatus(a,now=Date.now()){
     const s=a.submission||{};
-    if(s.excused||s.score!=null||s.grade!=null&&s.grade!==''||s.workflow_state==='graded')return '已评分';
-    if(s.submitted_at||s.workflow_state==='submitted'||s.workflow_state==='pending_review')return '已提交';
+    if(s.excused||hasGrade(s))return '已评分';
+    if(submissionStatus(a)==='已提交')return '已提交';
     const end=deadline(a);
     return end ? (Date.parse(end)<=now?'已截止':'进行中') : '未设截止日期';
   }
@@ -247,11 +261,34 @@ const Model = (() => {
     if(points==null)return grade||(submission.workflow_state==='graded'?'成绩待公布':'未评分');
     return number(assignment.points_possible)?Number(points)+'/'+Number(assignment.points_possible):String(Number(points));
   }
-  function todoRows(rows){
-    return rows.map(row=>({a:row.assignment||{},c:row.course_id,name:row.context_name||'课程',url:row.html_url,
-      title:row.assignment?.name||row.title||'控制面板事项',due:row.assignment?.due_at||row.due_at||row.assignment?.lock_at||row.lock_at||null}))
+  function scoreTone(value,total){
+    const match=String(value??'').trim().match(/^(-?\d+(?:\.\d+)?)\s*(?:\/\s*(\d+(?:\.\d+)?)|([%％]))?$/);
+    if(!match)return '';
+    const maximum=Number(match[2]??(match[3]?100:total));
+    if(!(maximum>0))return '';
+    const points=Number(match[1])*100;
+    return points<60*maximum?'score-low':points<75*maximum?'score-warning':'';
+  }
+  function todoRows(rows,byCourse=new Map()){
+    const indexed=new Map();
+    for(const [course,{name,assignments}] of byCourse){
+      for(const assignment of assignments)indexed.set(course+'/'+assignment.id,{course_id:course,context_name:name,assignment});
+    }
+    const combined=rows.map(row=>{
+      const key=row.course_id+'/'+row.assignment?.id,match=indexed.get(key);
+      indexed.delete(key);
+      const a=row.assignment||{};
+      const submission=a.submission??row.submission??match?.assignment.submission;
+      return {...row,assignment:{...match?.assignment,...a,lock_at:a.lock_at||match?.assignment.lock_at,submission}};
+    });
+    for(const row of indexed.values()){
+      const a=row.assignment;
+      if(!a.due_at&&a.lock_at&&assignmentStatus(a)==='进行中')combined.push(row);
+    }
+    return combined.map(row=>({a:row.assignment,c:row.course_id,name:row.context_name||'课程',url:row.html_url,
+      title:row.assignment.name||row.title||'控制面板事项',due:row.assignment.due_at||row.due_at||row.assignment.lock_at||row.lock_at||null}))
       .sort((a,b)=>(Date.parse(a.due)||Infinity)-(Date.parse(b.due)||Infinity)||compareNames(a.title,b.title));
   }
-  return {dayTimeline,minutes,clockLabel,campusEvents,campusExtras,dateKey,add,monday,weekday,starts,termKey,termName,weeks,due,eventsForWeek,termsForDates,distinct,courseFolder,todoRows,dateFmt,assignmentScore,assignmentListPath,assignmentStatus,deadline,compareNames,byName};
+  return {dayTimeline,minutes,clockLabel,campusEvents,campusExtras,dateKey,add,monday,weekday,starts,termKey,termName,weeks,due,eventsForWeek,termsForDates,distinct,courseFolder,todoRows,dateFmt,assignmentScore,scoreTone,assignmentListPath,assignmentStatus,submissionStatus,deadline,compareNames,byName};
 })();
 if(typeof module!=='undefined')module.exports=Model;

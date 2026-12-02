@@ -13,6 +13,7 @@ test('school login redirects, cookies, callback encoding and blank-page recovery
     const files = classes.flatMap(name => [
       path.join(sources, name + '.java'), path.join(__dirname, name + 'Test.java'),
     ]);
+    files.push(path.join(sources, 'AcademicIdentity.java'));
     execFileSync(bin('javac'), ['-J-Xmx96m', '-J-XX:ActiveProcessorCount=2', '-encoding', 'UTF-8', '-d', output, ...files]);
     for (const name of classes) {
       execFileSync(bin('java'), ['-Xmx48m', '-XX:ActiveProcessorCount=2', '-cp', output, 'cn.sjtu.canvashelper.' + name + 'Test']);
