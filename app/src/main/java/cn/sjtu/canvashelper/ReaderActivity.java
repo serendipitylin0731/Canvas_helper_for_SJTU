@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.pdf.PdfRenderer;
+import android.icu.text.Collator;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
@@ -18,11 +19,13 @@ import org.json.JSONTokener;
 import java.io.*;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class ReaderActivity extends Activity {
     private static final long MAX_PREVIEW_BYTES = 160L * 1024 * 1024;
+    private static final Collator FILE_NAME_ORDER = Collator.getInstance(Locale.forLanguageTag("zh-CN-u-kn-true")).freeze();
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private CourseAssistant assistant;
     private FrameLayout body;
@@ -269,7 +272,7 @@ public final class ReaderActivity extends Activity {
                 }
                 case TEXT:
                 case ARCHIVE: {
-                    String html = PreviewText.html(file, f.extension, Screen.dark(this));
+                    String html = PreviewText.html(file, f.extension, Screen.dark(this), FILE_NAME_ORDER::compare);
                     runOnUiThread(() -> { if (!closed) showText(html); });
                     break;
                 }

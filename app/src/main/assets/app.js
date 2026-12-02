@@ -484,6 +484,8 @@ async function allCourses(store=cache){
   }
   return {courses:list,active:new Set(active.map(c=>c.id))};
 }
+const fileName=f=>f.display_name||f.filename||'';
+const byFileName=(a,b)=>M.compareNames(fileName(a),fileName(b));
 function courseFileNames(course,store){
   return memo('file-names/'+course,async()=>{
     let rows;
@@ -495,13 +497,14 @@ function courseFileNames(course,store){
     const byFolder=new Map(),videos=[];
     for(const f of rows){
       if(f.hidden_for_user)continue;
-      const file={id:f.id,display_name:f.display_name||f.filename,size:f.size,locked_for_user:f.locked_for_user};
+      const file={id:f.id,display_name:fileName(f),size:f.size,locked_for_user:f.locked_for_user};
       const folder=String(f.folder_id);
       if(!byFolder.has(folder))byFolder.set(folder,[]);
       byFolder.get(folder).push(file);
       if(f['content-type']?.startsWith('video/')||/\.(mp4|m4v|mov|webm|mkv|avi)$/i.test(file.display_name))videos.push(file);
     }
-    return {byFolder,videos};
+    for(const files of byFolder.values())files.sort(byFileName);
+    return {byFolder,videos:videos.sort(byFileName)};
   },store);
 }
 async function warmDirectory(course,store){
@@ -566,7 +569,7 @@ function courseList(r){
       section(host,label,rows.length);
       const group=webWorkspace?el('div','workspace-courses'):host;
       if(webWorkspace)host.append(group);
-      rows.forEach(c=>{
+      rows.sort(M.byName).forEach(c=>{
         const b=button('',()=>go('course',{c:c.id}),'course'), tile=el('span','tile');tile.append(icon('book'));b.dataset.course=c.id;
         const txt=el('div');txt.append(el('h3','',c.name),el('small','',teachers(c)||c.course_code||'课程详情'));b.append(tile,txt);group.append(b);
       });
@@ -576,7 +579,7 @@ function courseList(r){
 function groups(rows,key){
   const m=new Map();
   rows.forEach(r=>{const k=key(r);if(!m.has(k))m.set(k,[]);m.get(k).push(r);});
-  return [...m].sort(([a],[b])=>b.localeCompare(a,'zh-CN',{numeric:true}));
+  return [...m].sort(([a],[b])=>M.compareNames(b,a));
 }
 function coursePage(r){
   const intro=el('div');main.append(intro);
@@ -600,7 +603,9 @@ function coursePage(r){
       const rows=await api(prefix+'/assignments?include[]=submission',true,store);
       return host=>{
         if(!rows.length)empty(host,'本课程尚未发布作业。');
-        for(const [title,items] of [['未设截止日期',rows.filter(a=>!a.due_at)],['有截止日期',rows.filter(a=>a.due_at).sort((a,b)=>Date.parse(b.due_at)-Date.parse(a.due_at))]]){
+        const undated=rows.filter(a=>!a.due_at).sort(M.byName);
+        const dated=rows.filter(a=>a.due_at).sort((a,b)=>Date.parse(b.due_at)-Date.parse(a.due_at)||M.byName(a,b));
+        for(const [title,items] of [['未设截止日期',undated],['有截止日期',dated]]){
           if(!items.length)continue;section(host,title,items.length);items.forEach(a=>taskCard(host,{a,c:r.c,name:a.submission?.submitted_at?'已提交':courseName(r.c),title:a.name,due:a.due_at}));
         }
       };
@@ -647,7 +652,7 @@ function coursePage(r){
 }
 function fileRow(box,course,file,glyph='file'){
   const note=[size(file.size),file.locked_for_user?'已锁定':'预览与下载'].filter(Boolean).join(' · ');
-  const row=infoRow(box,file.display_name||file.filename,note,glyph,()=>openFile(course,file.id));
+  const row=infoRow(box,fileName(file),note,glyph,()=>openFile(course,file.id));
   row.dataset.file=file.id;row.disabled=!!file.locked_for_user;
 }
 function courseFiles(r){
@@ -674,7 +679,7 @@ function courseFiles(r){
     const {folder,trail,children}=M.courseFolder(folders,r.folderTrail||[]);
     let files=[];
     if(folder)files=names.error?
-      (await api('folders/'+folder.id+'/files',true,names.scoped)).filter(f=>!f.hidden_for_user):
+      (await api('folders/'+folder.id+'/files',true,names.scoped)).filter(f=>!f.hidden_for_user).sort(byFileName):
       (names.byFolder.get(String(folder.id))||[]);
     return host=>{
       r.folderTrail=trail;breadcrumbs(host,trail);
@@ -1086,7 +1091,7 @@ async function syncPortal(kind,forceLogin=false){
     const first=Math.min(...years);
     for(let y=first;y<=academicYear;y++)for(const p of [3,12,16])keys.add(y+'-'+p);
     keys.delete(currentTerm);
-    for(const key of [...keys].sort().reverse()){
+    for(const key of [...keys].sort(M.compareNames).reverse()){
       if(!active())return;
       await syncTerm(key);
     }
@@ -1106,7 +1111,7 @@ function anchorPage(){
   const keys=Object.keys(terms).filter(k=>terms[k].lessons.length);
   if(!keys.length)empty(main,'同步教务课表后，有排课的学期会出现在这里。','同步教务课表',()=>syncPortal('schedule'));
   const box=el('div','box');main.append(box);
-  keys.sort().reverse().forEach(k=>{
+  keys.sort(M.compareNames).reverse().forEach(k=>{
     const row=el('label','row-field'),input=el('input');row.append(el('span','',M.termName(k)));
     input.type='date';input.value=anchors[k]||terms[k].start||M.starts[k]||'';
     input.addEventListener('change',()=>{if(!input.value)return;if(M.weekday(input.value)!==0){toast('请选择第一周周一');input.value=anchors[k]||terms[k].start||M.starts[k]||'';return;}anchors[k]=input.value;save('anchors',anchors);toast('已更新学期起点');});
@@ -1138,6 +1143,7 @@ function grades(){
       host.append(button('更新教务成绩',()=>syncPortal('grades'),'text-btn'),note);
       if(!rows.length)empty(host,'教务网尚未公布成绩。');
       for(const [key,list] of groups(rows,x=>x.xnm+'-'+x.xqm)){
+        list.sort((a,b)=>M.compareNames(a.kcmc||'',b.kcmc||''));
         section(host,/^\d{4}-(3|12|16)$/.test(key)?M.termName(key):[list[0].xnmmc,list[0].xqmmc].filter(Boolean).join(' ')||'其他学期',list.length);
         if(webWorkspace)workspaceGrades(host,list);
         else{
@@ -1179,7 +1185,7 @@ function gradeDetail(r){
   section(main,'各项作业评分');
   loading(main,async store=>{const rows=await api('courses/'+r.c+'/assignments?include[]=submission',true,store);return host=>{
     if(!rows.length)empty(host,'这门课程没有公布作业评分。');const box=el('div','box');host.append(box);
-    rows.forEach(a=>gradeRow(box,a.name,'',M.assignmentScore(a),()=>go('assignment',{c:r.c,a:a.id})).dataset.assignment=a.id);
+    [...rows].sort(M.byName).forEach(a=>gradeRow(box,a.name,'',M.assignmentScore(a),()=>go('assignment',{c:r.c,a:a.id})).dataset.assignment=a.id);
   };});
 }
 function settings(){

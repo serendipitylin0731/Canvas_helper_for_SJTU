@@ -8,7 +8,10 @@ import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Enumeration;
+import java.util.List;
 import java.util.Locale;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipException;
@@ -24,7 +27,7 @@ final class PreviewText {
     private static final int MAX_ENTRIES = 500;
     private static final Charset GB18030 = Charset.forName("GB18030");
 
-    static String html(File file, String extension, boolean dark) throws IOException {
+    static String html(File file, String extension, boolean dark, Comparator<String> nameOrder) throws IOException {
         String type = extension == null ? "" : extension.toLowerCase(Locale.ROOT);
         if (type.startsWith(".")) type = type.substring(1);
         StringBuilder out = new StringBuilder("<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'>")
@@ -38,7 +41,7 @@ final class PreviewText {
             .append(";padding:6px 10px;vertical-align:top;text-align:left;white-space:pre-wrap;min-width:2em;max-width:26em;overflow-wrap:anywhere}")
             .append(".note{font-size:14px}</style></head><body>");
         if (type.equals("zip") || type.equals("jar")) {
-            archive(out, file);
+            archive(out, file, nameOrder);
         } else {
             byte[] bytes = new byte[MAX_BYTES + 1];
             int count = 0;
@@ -167,7 +170,7 @@ final class PreviewText {
         }
     }
 
-    private static void archive(StringBuilder out, File file) throws IOException {
+    private static void archive(StringBuilder out, File file, Comparator<String> nameOrder) throws IOException {
         // ZipFile indexes the entire central directory, even if only the first few names are displayed.
         if (!boundedDirectory(file)) {
             note(out, "此压缩包的目录超过预览上限（4 MiB 或 20000 项），可下载查看。");
@@ -183,9 +186,10 @@ final class PreviewText {
             if (zip.size() == 0) { note(out, "压缩包为空。"); return; }
             out.append("<div class='scroll'><table><thead><tr><th>名称</th><th>大小</th></tr></thead><tbody>");
             Enumeration<? extends ZipEntry> entries = zip.entries();
-            int count = 0;
-            while (entries.hasMoreElements() && count++ < MAX_ENTRIES) {
-                ZipEntry entry = entries.nextElement();
+            List<ZipEntry> visible = new ArrayList<>();
+            while (entries.hasMoreElements() && visible.size() < MAX_ENTRIES) visible.add(entries.nextElement());
+            visible.sort(Comparator.comparing(ZipEntry::getName, nameOrder));
+            for (ZipEntry entry : visible) {
                 out.append("<tr><td>");
                 String name = entry.getName();
                 escape(out, name, name.length());

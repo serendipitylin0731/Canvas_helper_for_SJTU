@@ -1,6 +1,8 @@
 'use strict';
 const Model = (() => {
   const day = 86400000;
+  const compareNames = new Intl.Collator('zh-CN', {numeric:true}).compare;
+  const byName = (a,b) => compareNames(a.name||'',b.name||'');
   const dateFmt = new Intl.DateTimeFormat('zh-CN', {timeZone:'Asia/Shanghai', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hour12:false});
   // Official SJTU teaching calendars. Canvas enrollment start_at can precede week one by a month.
   const starts = {'2024-3':'2024-09-16','2024-12':'2025-02-17','2024-16':'2025-06-23',
@@ -159,7 +161,9 @@ const Model = (() => {
       current=ancestors[0]||root;path=ancestors.reverse();break;
     }
     const children=visible.filter(f=>String(f.parent_folder_id)===String(current.id));
-    children.sort((a,b)=>(a.position??Infinity)-(b.position??Infinity));
+    // A numbered directory is browsed by name. Unnumbered directories can have a teacher-defined order.
+    if(children.some(f=>/\p{Nd}/u.test(f.name)))children.sort(byName);
+    else children.sort((a,b)=>(a.position??Infinity)-(b.position??Infinity)||byName(a,b));
     return {folder:current,trail:path.map(f=>({id:f.id,name:f.name})),children};
   }
   function assignmentScore(assignment){
@@ -176,8 +180,8 @@ const Model = (() => {
   function todoRows(rows){
     return rows.map(row=>({a:row.assignment||{},c:row.course_id,name:row.context_name||'课程',url:row.html_url,
       title:row.assignment?.name||row.title||'控制面板事项',due:row.assignment?.due_at||row.due_at||null}))
-      .sort((a,b)=>(Date.parse(a.due)||Infinity)-(Date.parse(b.due)||Infinity));
+      .sort((a,b)=>(Date.parse(a.due)||Infinity)-(Date.parse(b.due)||Infinity)||compareNames(a.title,b.title));
   }
-  return {dateKey,add,monday,weekday,starts,termKey,termName,weeks,due,eventsForWeek,termsForDates,timetableDay,distinct,courseFolder,todoRows,dateFmt,assignmentScore};
+  return {dateKey,add,monday,weekday,starts,termKey,termName,weeks,due,eventsForWeek,termsForDates,timetableDay,distinct,courseFolder,todoRows,dateFmt,assignmentScore,compareNames,byName};
 })();
 if(typeof module!=='undefined')module.exports=Model;

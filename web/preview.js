@@ -88,7 +88,7 @@
         const n=v.getUint16(pos+28,true),extra=v.getUint16(pos+30,true),comment=v.getUint16(pos+32,true);
         names.push(decodeText(bytes.subarray(pos+46,pos+46+n)));pos+=46+n+extra+comment;
       }
-      return names;
+      return names.sort(Model.compareNames);
     }
     throw Error('此压缩包无法预览');
   }

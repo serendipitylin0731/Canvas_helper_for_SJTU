@@ -104,3 +104,19 @@ test('course file folders use Canvas parent IDs, including after moves and acces
   assert.equal(locate(6).folder.id,1);
   assert.equal(M.courseFolder([],[]).folder,null);
 });
+
+test('numbered folders sort by each number in their names, including after a refresh',()=>{
+  const root={id:1,parent_folder_id:null};
+  const folders=['第10讲 例1','第２讲 例11','第1讲 例1','第2讲 例2'].map((name,i)=>({id:10+i,parent_folder_id:1,position:i,name}));
+  for(const rows of [folders,[...folders].reverse()]){
+    assert.deepEqual(M.courseFolder([root,...rows],[]).children.map(f=>f.id),[12,13,11,10]);
+  }
+  assert.deepEqual(['11','1','10','2'].sort(M.compareNames),['1','2','10','11']);
+  assert.equal(M.compareNames('02','2'),0);
+});
+
+test('dashboard keeps deadlines first and sorts numbered titles within a deadline',()=>{
+  const early='2026-09-01T08:00:00Z',late='2026-09-02T08:00:00Z';
+  const rows=[[1,null],[10,late],[11,early],[2,late]].map(([number,due_at])=>({title:'作业'+number,due_at}));
+  assert.deepEqual(M.todoRows(rows).map(row=>row.title),['作业11','作业2','作业10','作业1']);
+});

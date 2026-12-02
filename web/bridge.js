@@ -238,7 +238,7 @@
       if(op==='resumeAcademic'){
         if(!data)return null;
         const now=new Date(),month=now.getMonth()+1, key=(month>=9?now.getFullYear():now.getFullYear()-1)+'-'+(month>=9||month===1?3:month>=7?16:12);
-        const selected=data.terms[key]?key:Object.keys(data.terms).sort().at(-1),[year,part]=selected.split('-').map(Number);
+        const selected=data.terms[key]?key:Object.keys(data.terms).sort(Model.compareNames).at(-1),[year,part]=selected.split('-').map(Number);
         return {year,part,term:data.terms[selected],grades:data.grades};
       }
       if(!data)throw Error('请先导入教务数据');

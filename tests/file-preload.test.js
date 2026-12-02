@@ -58,3 +58,15 @@ test('folder-only access preloads visible directories and skips locked, hidden a
   await run('warmDirectory(1,cache)');
   assert.deepEqual(paths,['courses/1/folders','courses/1/files','folders/3/files']);
 });
+
+test('file indices sort by the displayed name within each folder and across video files',async()=>{
+  const files=[
+    {id:1,folder_id:20,display_name:'第10讲.mp4',filename:'a.mp4'},
+    {id:2,folder_id:20,filename:'第2讲.mp4'},
+    {id:3,folder_id:21,display_name:'第1讲.mp4'},
+    {id:4,folder_id:20,display_name:'第11讲.pdf'}];
+  const run=client(async()=>files);
+  const index=await run('courseFileNames(1,cache)');
+  assert.deepEqual(Array.from(index.byFolder.get('20'),f=>f.id),[2,1,4]);
+  assert.deepEqual(Array.from(index.videos,f=>f.id),[3,2,1]);
+});
