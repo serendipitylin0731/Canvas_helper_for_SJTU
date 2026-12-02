@@ -24,7 +24,10 @@ const Model = (() => {
     }
     const pending=submission==='未提交'||submission==='提交状态待确认';
     if(ms<=day) return {label:'剩 '+hoursMinutes(ms),tone:pending?'urgent':'plain'};
-    if(ms<=3*day) return {label:'剩 '+Math.ceil(ms/3600000)+' 小时',tone:pending?'soon':'plain'};
+    if(ms<=3*day){
+      const hours=Math.ceil(ms/3600000);
+      return {label:'剩 '+Math.floor(hours/24)+' 天 '+(hours%24)+' 小时',tone:pending?'soon':'plain'};
+    }
     return {label:dateFmt.format(new Date(value)),tone:'calm'};
   }
   function weeks(raw) {

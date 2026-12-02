@@ -4,13 +4,21 @@ const M=require('../app/src/main/assets/model.js');
 const now=Date.parse('2026-12-01T16:00:00Z'), at=min=>new Date(now+min*60000).toISOString();
 
 test('deadline transitions at precisely one and three days',()=>{
-  for(const [minutes,tone,label] of [[1440,'urgent','剩 24 小时 0 分钟'],[1441,'soon','剩 25 小时'],[4320,'soon','剩 72 小时']]){
+  for(const [minutes,tone,label] of [[1440,'urgent','剩 24 小时 0 分钟'],[1441,'soon','剩 1 天 1 小时'],[4320,'soon','剩 3 天 0 小时']]){
     assert.deepEqual(M.due(at(minutes),now),{tone,label});
   }
   assert.equal(M.due(at(4321),now).tone,'calm');
   assert.equal(M.due(at(0),now,'未提交').tone,'late');
   assert.equal(M.due(at(0),now).tone,'plain');
   assert.equal(M.due(null,now).tone,'plain');
+});
+test('deadlines between one and three days split rounded hours into days and hours',()=>{
+  for(const [minutes,expected] of [[2820,'1 天 23 小时'],[2879,'2 天 0 小时'],
+    [2880,'2 天 0 小时'],[3180,'2 天 5 小时']]){
+    const label='剩 '+expected;
+    assert.deepEqual(M.due(at(minutes),now,'未提交'),{label,tone:'soon'});
+    assert.deepEqual(M.due(at(minutes),now,'已提交'),{label,tone:'plain'});
+  }
 });
 test('within a day deadlines show hours and minutes rounded up to the next minute',()=>{
   for(const [minutes,expected] of [
