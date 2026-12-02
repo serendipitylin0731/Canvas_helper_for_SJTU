@@ -22,7 +22,7 @@ import java.util.concurrent.Executors;
 
 /** A local, app-owned dialog. No JavascriptInterface is attached to course pages or documents. */
 final class CourseAssistant implements AutoCloseable {
-    interface PageSource { void read(String model, Reply reply); }
+    interface PageSource { void read(String model, boolean snapshot, Reply reply); }
     interface Reply {
         void ok(JSONObject page);
         void fail(String reason);
@@ -112,12 +112,14 @@ final class CourseAssistant implements AutoCloseable {
                     } else if (op.equals("aiPage")) {
                         reply(id, new JSONObject().put("course", course).put("courseName", courseName == null ? "" : courseName)
                             .put("user", user).put("title", title).put("dark", Screen.dark(activity)), null);
-                    } else if (op.equals("aiContext")) {
+                    } else if (op.equals("aiContext") || op.equals("aiSnapshot") || op.equals("aiPasteImage")) {
                         if (!dialog.isShowing() || !accountCurrent()) throw new IOException("当前课程窗口已关闭");
-                        source.read(data.optString("model", ""), new Reply() {
+                        Reply receiver = new Reply() {
                             @Override public void ok(JSONObject value) { reply(id, value, null); }
                             @Override public void fail(String reason) { reply(id, null, reason); }
-                        });
+                        };
+                        if (op.equals("aiPasteImage")) PageCapture.clipboard(activity, receiver);
+                        else source.read(op.equals("aiSnapshot") ? "qwen" : data.optString("model", ""), op.equals("aiSnapshot"), receiver);
                     } else if (op.equals("aiConfig") || op.equals("aiConfigure") || op.equals("aiChat")) {
                         io.execute(() -> {
                             try {

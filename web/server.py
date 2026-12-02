@@ -508,6 +508,8 @@ class Handler(BaseHTTPRequestHandler):
                     result = app.desktop_academic.handle(op, args)
                 else:
                     result = app.local_window.academic(session, op, args)
+            elif op == "aiSnapshot" and app.desktop_store and session.school.connected:
+                result = app.capture_page()
             elif op == "aiChat":
                 result = (session.personal or app.ai).answer(args)
             else:

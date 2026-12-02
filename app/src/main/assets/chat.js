@@ -154,7 +154,7 @@
     paint();
   }
 
-  function mount({ call, standalone = false }) {
+  function mount({ call, standalone = false, platform=()=>'web' }) {
     let storage;
     try { storage = window.localStorage; } catch (_) {}
     const inMemory = new Map();
@@ -199,7 +199,15 @@
     const send = element('button', 'btn primary', '发送'); send.type = 'submit';
     actions.append(model, send);
     const feedback = element('p', 'chat-feedback'); feedback.setAttribute('role', 'status');
-    form.append(attachLine, input, actions, feedback);
+    const imageTools=element('div','chat-image-tools');
+    const selectArea=control('框选页面','text-btn',()=>attachImage('crop'));
+    const pasteImage=control('粘贴截图','text-btn',()=>attachImage('paste'));
+    imageTools.append(selectArea,pasteImage);
+    const imageDraft=element('div','chat-image-draft'),thumb=element('img'),imageCaption=element('span');
+    thumb.alt='待发送的截图';
+    const removeImage=control('移除','text-btn',()=>{picture=null;draw();});
+    imageDraft.append(thumb,imageCaption,removeImage);imageDraft.hidden=true;
+    form.append(attachLine,imageTools,imageDraft,input,actions,feedback);
     const setup = element('details', 'chat-setup');
     setup.hidden = true; setup.append(element('summary', '', '连接 AI 服务'));
     const configHost = element('div'); setup.append(configHost);
@@ -208,6 +216,7 @@
     });
     panel.append(header, setup, transcript, form); root.append(trigger, panel);
     let page = null, isOpen = false;
+    let picture=null,imageWork=null;
     const pending = new Map(), drafts = new Map();
     const visibility = () => {
       root.hidden = !page;
@@ -231,18 +240,62 @@
         bubble('user', turn.question, turn.attachedTitle);
         bubble('assistant', turn.answer);
       }
-      if (job) bubble('user', job.question, job.attachedTitle);
+      if (job) {
+        bubble('user', job.question, job.attachedTitle);
+        const status=element('p','chat-thinking busy-label',job.stage);
+        status.setAttribute('role','status');transcript.append(status);
+      }
       if (!transcript.childNodes.length)
         transcript.append(element('p', 'chat-empty', '可以直接提问，也可以勾选下方选项，让助教一起阅读当前资料。'));
-      feedback.textContent = job ? '助教正在回答…' : '';
-      send.disabled = !!job; checkbox.disabled = !!job; model.disabled = !!job; input.disabled = !!job;
+      feedback.textContent = imageWork?'正在准备截图…':'';
+      feedback.classList.toggle('busy-label',!!imageWork);
+      imageDraft.hidden=!picture;
+      if(picture){
+        if(thumb.getAttribute('src')!==picture.image)thumb.src=picture.image;
+        imageCaption.textContent=picture.title+' · Qwen 识图';
+      }else thumb.removeAttribute('src');
+      selectArea.disabled=pasteImage.disabled=send.disabled=!!(job||imageWork);
+      removeImage.disabled=!!(job||imageWork);
+      checkbox.disabled=model.disabled=!!(job||picture||imageWork);input.disabled=!!job;
       transcript.scrollTop = transcript.scrollHeight;
       const label = title();
       attachCaption.textContent = '附上当前页面' + (label ? ' · ' + label : '');
       attachLine.title = '仅随本条消息发送。DeepSeek 接收文字，Qwen 也可接收页面画面。';
     }
+    async function attachImage(kind,blob){
+      if(!page||!isOpen||pending.has(threadKey(page))||imageWork)return;
+      const work=new AbortController(),source=page;
+      imageWork=work;draw();
+      let error='';
+      try{
+        let image;
+        if(kind==='crop'){
+          root.classList.add('capturing');
+          const snapshot=await window.ChatImages.snapshot(source,platform(),call,work.signal);
+          if(work.signal.aborted)return;
+          root.classList.remove('capturing');
+          image=await window.ChatImages.crop(snapshot,root,work.signal);
+        }else image=blob?await window.ChatImages.pasted(blob):await window.ChatImages.clipboard(platform()==='android',call);
+        if(work.signal.aborted||!image)return;
+        picture={image,title:kind==='crop'?title()+' · 选区':'粘贴的截图'};
+        model.value='qwen';checkbox.checked=false;
+      }catch(e){
+        error=e.name==='NotAllowedError'?(kind==='crop'?'未获得页面画面，可以重新框选或粘贴截图。':'请在问题框使用系统粘贴或 Ctrl / ⌘ + V。'):e.message||'图片读取失败';
+      }finally{
+        if(imageWork===work){
+          imageWork=null;root.classList.remove('capturing');draw();
+          if(error)feedback.textContent=error;
+        }
+      }
+    }
+    form.addEventListener('paste',event=>{
+      const item=Array.from(event.clipboardData?.items||[]).find(i=>i.kind==='file'&&i.type.startsWith('image/'));
+      if(item){event.preventDefault();attachImage('paste',item.getAsFile());}
+    });
+    function cancelImageWork(){imageWork?.abort();imageWork=null;root.classList.remove('capturing');}
     function close() {
       if (!isOpen) return false;
+      cancelImageWork();
       if (page) drafts.set(threadKey(page), input.value);
       isOpen = false; visibility();
       if (standalone) call('aiClose').catch(() => {});
@@ -261,6 +314,9 @@
     }
     function setPage(next) {
       const previous = page;
+      if(!next || identityKey(next)!==identityKey(previous) || next.host!==previous?.host || next.id!==previous?.id){
+        cancelImageWork();picture=null;thumb.removeAttribute('src');
+      }
       if (previous) drafts.set(threadKey(previous), input.value);
       if (!next || identityKey(next) !== identityKey(previous)) isOpen = false;
       if (!next || next.id !== previous?.id || next.readContext !== previous?.readContext) checkbox.checked = false;
@@ -287,16 +343,18 @@
       event.preventDefault();
       if (!page) return;
       const source = page, key = threadKey(source), question = input.value.trim(), selected = model.value;
-      if (!question || pending.has(key)) { if (!question) input.focus(); return; }
-      const include = checkbox.checked, job = { question };
+      if (!question || pending.has(key) || imageWork) { if (!question) input.focus(); return; }
+      const shot=picture,include=checkbox.checked;
+      const job={question,stage:include?'正在读取当前资料…':'AI 正在思考…',attachedTitle:shot?.title};
       const stillSignedIn = accountLease(storage, source.user);
       pending.set(key, job);
       draw();
       try {
-        const payload = await buildRequest(selected, question, conversation(key), include, source.readContext);
+        const payload = await buildRequest(selected, question, conversation(key), !!shot||include, shot?()=>shot:source.readContext);
         job.attachedTitle = payload.context?.title;
         if (pending.get(key) !== job) return;
         if (!stillSignedIn()) throw Error('本账号已退出，请重新登录后再提问。');
+        job.stage='AI 正在思考…';if(page&&threadKey(page)===key)draw();
         const { text } = await call('aiChat', payload);
         if (pending.get(key) !== job) return;
         if (!stillSignedIn()) throw Error('本账号已退出，本次回答未保存。');
@@ -304,6 +362,7 @@
         const saved = remember(key, { question, answer: text, attachedTitle: job.attachedTitle });
         drafts.delete(key); pending.delete(key);
         if (page && threadKey(page) === key) {
+          if(picture===shot)picture=null;
           input.value = ''; checkbox.checked = false; draw();
           if (!saved) feedback.textContent = '本机存储不可用，本次对话仅保留在当前窗口。';
         }

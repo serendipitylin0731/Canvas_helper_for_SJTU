@@ -92,8 +92,28 @@ public final class ReaderActivity extends Activity {
         Button b = Screen.button(this, text); b.setOnClickListener(click); bar.addView(b);
     }
     private void show(View v) { body.removeAllViews(); body.addView(v); }
+    private void showWebPreview(WebView view) {
+        show(view);
+        ProgressBar progress = new ProgressBar(this);
+        int size = Screen.dp(this, 28);
+        body.addView(progress, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
+        view.setWebChromeClient(new WebChromeClient() {
+            @Override public void onProgressChanged(WebView current, int percent) {
+                if (percent == 100 && progress.getParent() == body)
+                    current.postVisualStateCallback(0, new WebView.VisualStateCallback() {
+                        @Override public void onComplete(long requestId) { body.removeView(progress); }
+                    });
+            }
+        });
+    }
     private void status(String text) {
-        TextView t = Screen.label(this, text, 16); t.setGravity(Gravity.CENTER); show(t);
+        LinearLayout box = new LinearLayout(this);
+        box.setGravity(Gravity.CENTER);
+        int size = Screen.dp(this, 22);
+        box.addView(new ProgressBar(this), size, size);
+        TextView label = Screen.label(this, text, 16);
+        label.setPadding(Screen.dp(this, 10), 0, 0, 0);
+        box.addView(label); show(box);
     }
     private void failure(String text) { failure(text, false); }
     private void failure(String text, boolean canRetry) {
@@ -121,7 +141,7 @@ public final class ReaderActivity extends Activity {
         if (closed) return;
         failure("显示页面已中断，可重新打开文件或保存原件。", true);
     }
-    private void sharePage(String model, CourseAssistant.Reply reply) {
+    private void sharePage(String model, boolean snapshot, CourseAssistant.Reply reply) {
         View material = body.getChildAt(0);
         if (material == null) { reply.fail("当前资料尚未显示"); return; }
         if (material == pdf) { pdf.share(name, model, reply); return; }
@@ -132,7 +152,7 @@ public final class ReaderActivity extends Activity {
         if (remote && !AiAddress.courseMaterial(page.getUrl(), course)) {
             reply.fail("可在课程资料页附上内容。此网页支持直接提问。"); return;
         }
-        if (page instanceof ImageDocumentView) {
+        if (snapshot || page instanceof ImageDocumentView) {
             PageCapture.image(this, page, name, "", model, reply); return;
         }
         boolean office = page instanceof OfficeViewer;
@@ -182,10 +202,9 @@ public final class ReaderActivity extends Activity {
                 return !"https".equals(r.getUrl().getScheme());
             }
         });
-        browser.setWebChromeClient(new WebChromeClient());
         browser.setDownloadListener((u, agent, disposition, type, len) ->
             pickSave(u, URLUtil.guessFileName(u, disposition, type), type, true, false));
-        show(browser);
+        showWebPreview(browser);
         browser.loadUrl(address);
     }
 
@@ -239,13 +258,13 @@ public final class ReaderActivity extends Activity {
                 case OFFICE: {
                     String display = f.extension.isEmpty() || (name != null &&
                         name.toLowerCase(java.util.Locale.ROOT).endsWith("." + f.extension)) ? name : name + "." + f.extension;
-                    runOnUiThread(() -> { if (!closed) { browser = new OfficeViewer(this, file, display, this::rendererLost); show(browser); } });
+                    runOnUiThread(() -> { if (!closed) { browser = new OfficeViewer(this, file, display, this::rendererLost); showWebPreview(browser); } });
                     break;
                 }
                 case IMAGE: {
                     boolean heif = f.mime.equals("image/heic") || f.mime.equals("image/heif");
                     File source = heif ? decodeHeif(file) : file;
-                    runOnUiThread(() -> { if (!closed) { browser = new ImageDocumentView(this, source, heif ? "image/png" : f.mime, this::rendererLost); show(browser); } });
+                    runOnUiThread(() -> { if (!closed) { browser = new ImageDocumentView(this, source, heif ? "image/png" : f.mime, this::rendererLost); showWebPreview(browser); } });
                     break;
                 }
                 case TEXT:
@@ -293,7 +312,7 @@ public final class ReaderActivity extends Activity {
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) { return true; }
         });
-        show(browser);
+        showWebPreview(browser);
         browser.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
     }
 

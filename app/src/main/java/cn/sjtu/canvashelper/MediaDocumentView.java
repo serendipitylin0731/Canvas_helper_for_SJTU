@@ -46,6 +46,8 @@ final class MediaDocumentView extends LinearLayout {
         addView(progress);
         LinearLayout controls = new LinearLayout(a);
         controls.setGravity(Gravity.CENTER);
+        android.widget.ProgressBar loading = new android.widget.ProgressBar(a);
+        controls.addView(loading, Screen.dp(a, 20), Screen.dp(a, 20));
         play = Screen.button(a, "正在载入");
         play.setEnabled(false);
         controls.addView(play);
@@ -54,6 +56,7 @@ final class MediaDocumentView extends LinearLayout {
         addView(controls);
         video.setOnPreparedListener(mp -> {
             ready = true;
+            loading.setVisibility(GONE);
             progress.setMax(Math.max(0, mp.getDuration()));
             progress.setEnabled(mp.getDuration() > 0);
             play.setEnabled(true);

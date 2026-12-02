@@ -195,6 +195,23 @@ public final class MainActivity extends Activity {
                     case "aiConfig": result=AiClient.config(MainActivity.this);break;
                     case "aiConfigure": result=AiClient.configure(MainActivity.this,a);break;
                     case "aiChat": result=AiClient.chat(MainActivity.this,a);break;
+                    case "aiSnapshot":
+                    case "aiPasteImage":{
+                        runOnUiThread(()->{
+                            if(!verified || owner!=web || !visible || signIn!=null || signingOut || !owner.hasWindowFocus()){
+                                reply(call,null,new IOException("请先返回课程页面"));return;
+                            }
+                            CourseAssistant.Reply callback=new CourseAssistant.Reply(){
+                                public void ok(JSONObject value){reply(call,value,null);}
+                                public void fail(String message){reply(call,null,new IOException(message));}
+                            };
+                            try {
+                                if("aiPasteImage".equals(op))PageCapture.clipboard(MainActivity.this,callback);
+                                else PageCapture.image(MainActivity.this,owner,"页面选区","","qwen",callback);
+                            } catch(RuntimeException e){callback.fail("无法读取图片");}
+                        });
+                        return;
+                    }
                     case "resumeSSO":
                     case "loginSSO": runOnUiThread(()->schoolSignIn(owner,call,"loginSSO".equals(op)));return;
                     case "ready":runOnUiThread(()->{if(owner==web){ready=true;signal();pageVisibility();}});result=true;break;

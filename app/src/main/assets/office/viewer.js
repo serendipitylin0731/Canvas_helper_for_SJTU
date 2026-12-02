@@ -109,10 +109,10 @@
     }
     return context;
   };
-  function report(text) { status.textContent = text; status.hidden = false; }
+  function report(text,busy=true) { status.textContent = text; status.setAttribute('aria-busy',String(busy)); status.hidden = false; }
   function failure(reason) {
     const known = ['此文件已加密，请下载后用 Office 打开', '此文件没有可预览的页面', '无法读取本地文件'];
-    report(known.includes(reason) ? reason : '无法显示此文档，请更新 Android System WebView，或下载后用 Office 打开。');
+    report(known.includes(reason) ? reason : '无法显示此文档，请更新 Android System WebView，或下载后用 Office 打开。',false);
   }
   function show(html, index) {
     if (index !== chosen) return;

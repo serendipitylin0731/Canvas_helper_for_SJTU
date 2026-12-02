@@ -52,15 +52,7 @@ final class PageCapture {
             }
             ENCODER.execute(() -> {
                 try {
-                    ByteArrayOutputStream jpeg = new ByteArrayOutputStream();
-                    if (!frame.compress(Bitmap.CompressFormat.JPEG, 83, jpeg)) throw new IllegalStateException();
-                    if (jpeg.size() > 750_000) {
-                        jpeg.reset();
-                        if (!frame.compress(Bitmap.CompressFormat.JPEG, 58, jpeg)) throw new IllegalStateException();
-                    }
-                    if (jpeg.size() > 950_000) throw new IllegalStateException();
-                    String data = "data:image/jpeg;base64," + Base64.encodeToString(jpeg.toByteArray(), Base64.NO_WRAP);
-                    reply.ok(new JSONObject().put("title", title).put("text", extra).put("image", data));
+                    encode(frame, title, extra, reply);
                 } catch (Exception e) { reply.fail("当前画面过大或无法读取"); }
                 finally { frame.recycle(); }
             });
@@ -73,6 +65,49 @@ final class PageCapture {
             frame.recycle();
             reply.fail("当前资料画面暂时不可用");
         }
+    }
+
+    private static void encode(Bitmap frame, String title, String extra, CourseAssistant.Reply reply) throws Exception {
+        ByteArrayOutputStream jpeg = new ByteArrayOutputStream();
+        if (!frame.compress(Bitmap.CompressFormat.JPEG, 83, jpeg)) throw new IllegalStateException();
+        if (jpeg.size() > 750_000) {
+            jpeg.reset();
+            if (!frame.compress(Bitmap.CompressFormat.JPEG, 58, jpeg)) throw new IllegalStateException();
+        }
+        if (jpeg.size() > 950_000) throw new IllegalStateException();
+        String data = "data:image/jpeg;base64," + Base64.encodeToString(jpeg.toByteArray(), Base64.NO_WRAP);
+        reply.ok(new JSONObject().put("title", title).put("text", extra).put("image", data));
+    }
+
+    static void clipboard(Activity activity, CourseAssistant.Reply reply) {
+        android.content.ClipboardManager clipboard = activity.getSystemService(android.content.ClipboardManager.class);
+        android.content.ClipData clip = clipboard.getPrimaryClip();
+        if (clip == null || clip.getItemCount() == 0) { reply.fail("剪贴板里没有截图"); return; }
+        android.net.Uri uri = clip.getItemAt(0).getUri();
+        if (uri == null || !"content".equals(uri.getScheme())) { reply.fail("剪贴板里没有可读取的图片"); return; }
+        android.content.ContentResolver resolver = activity.getContentResolver();
+        ENCODER.execute(() -> {
+            Bitmap picture = null;
+            try {
+                String type = resolver.getType(uri);
+                if (type == null || !type.startsWith("image/")) throw new java.io.IOException();
+                android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
+                options.inJustDecodeBounds = true;
+                try (java.io.InputStream in = resolver.openInputStream(uri)) {
+                    android.graphics.BitmapFactory.decodeStream(in, null, options);
+                }
+                if (options.outWidth <= 0 || options.outHeight <= 0) throw new java.io.IOException();
+                options.inSampleSize = 1;
+                while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > 2048) options.inSampleSize *= 2;
+                options.inJustDecodeBounds = false;
+                try (java.io.InputStream in = resolver.openInputStream(uri)) {
+                    picture = android.graphics.BitmapFactory.decodeStream(in, null, options);
+                }
+                if (picture == null) throw new java.io.IOException();
+                encode(picture, "粘贴的截图", "", reply);
+            } catch (Exception e) { reply.fail("无法读取剪贴板图片，请重新复制截图"); }
+            finally { if (picture != null) picture.recycle(); }
+        });
     }
 
     private PageCapture() {}

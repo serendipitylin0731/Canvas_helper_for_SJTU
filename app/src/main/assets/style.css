@@ -144,3 +144,13 @@ body{isolation:isolate}
 .folder-path .text-btn { max-width: 100%; }
 .folder-path [aria-current] { font-weight: 650; }
 .folder-path .path-divider { color: var(--quiet); }
+.busy-label, .loading { display: flex; align-items: center; gap: .65em; }
+.busy-label::before, .loading::before {
+  content: ''; flex: none; width: 1em; height: 1em; border-radius: 50%;
+  border: 2px solid var(--line); border-top-color: var(--accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .busy-label::before, .loading::before { animation: helper-spin .95s linear infinite; }
+}
+@keyframes helper-spin { to { transform: rotate(1turn); } }
+.file-opening { position: fixed; bottom: 88px; left: 50%; transform: translateX(-50%); z-index: 4; padding: 8px 14px; background: var(--surface); box-shadow: var(--shadow); border: 1px solid var(--line); border-radius: 12px; }

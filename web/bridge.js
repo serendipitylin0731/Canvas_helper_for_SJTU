@@ -248,7 +248,7 @@
     if(op==='ready'){const launch=new URL(location.href);const route=launch.searchParams.get('assignment');if(/^assignment\/\d+\/\d+$/.test(route||'')){launch.searchParams.delete('assignment');history.replaceState(null,'',launch);window.incoming?.(route,'');}return true;}
     if(op==='pick'){for(const f of await chooseFiles())await upload(f);return schoolOperation('files',{});}
     if(op==='file'||op==='playRecording'){
-      const item=await schoolOperation(op,args);await window.WebPreview.open(op,item,args);return true;
+      await window.WebPreview.open(op,schoolOperation(op,args),args);return true;
     }
     if(op==='web'){
       const address=new URL(args.url);if(address.protocol!=='https:')throw Error('只支持 HTTPS 页面');

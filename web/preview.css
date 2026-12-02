@@ -26,3 +26,4 @@
 .academic-import input{max-width:100%;margin-block:6px 14px}
 .academic-import p{margin-bottom:8px}
 @media(max-width:650px){.web-preview[open]{height:100dvh;border:0;border-radius:0}.web-preview header{padding:10px;gap:8px}}
+.preview-busy { padding: 10px 16px; color: var(--secondary); font-size: 14px; }

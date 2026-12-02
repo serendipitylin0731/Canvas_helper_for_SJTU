@@ -80,7 +80,7 @@ public final class RecordingPlayerActivity extends Activity {
         arrange();
     }
 
-    private void sharePage(String model,CourseAssistant.Reply reply){
+    private void sharePage(String model,boolean snapshot,CourseAssistant.Reply reply){
         if(tracks.isEmpty() || !tracks.get(primary).ready){reply.fail("录播尚未就绪，请稍后重试");return;}
         readPosition();
         String info="播放位置 "+time(position)+"；主画面 · "+tracks.get(primary).name;

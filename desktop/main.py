@@ -15,6 +15,24 @@ from web.ai import config_values
 from web.server import App, data_directory
 
 
+def capture_page(window):
+    from System import Action, Convert
+    from System.IO import MemoryStream
+    from Microsoft.Web.WebView2.Core import CoreWebView2CapturePreviewImageFormat
+
+    view = window.native.webview
+    stream = MemoryStream()
+    try:
+        tasks = []
+        def capture():
+            tasks.append(view.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Jpeg, stream))
+        view.Invoke(Action(capture))
+        tasks[0].GetAwaiter().GetResult()
+        return {"image": "data:image/jpeg;base64," + str(Convert.ToBase64String(stream.ToArray()))}
+    finally:
+        stream.Dispose()
+
+
 def run():
     if sys.argv[1:2] == ["--serve-web"]:
         from web.server import main
@@ -66,6 +84,7 @@ def run():
             hidden=args.smoke_test,
         )
         server.clear_browser_cookies = window.clear_cookies
+        server.capture_page = lambda: capture_page(window)
         passed = []
 
         def check():

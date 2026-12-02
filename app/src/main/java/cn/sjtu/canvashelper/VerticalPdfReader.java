@@ -41,6 +41,7 @@ final class VerticalPdfReader extends ListView implements AutoCloseable {
     };
     private final Runnable update = this::renderVisible;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Paint spinner = new Paint(Paint.ANTI_ALIAS_FLAG);
     private int rasterWidth;
     private boolean busy, scheduled, closed;
 
@@ -54,6 +55,9 @@ final class VerticalPdfReader extends ListView implements AutoCloseable {
         setSelector(new ColorDrawable(Color.TRANSPARENT));
         paint.setColor(Color.DKGRAY);
         paint.setTextAlign(Paint.Align.CENTER);
+        spinner.setStyle(Paint.Style.STROKE);
+        spinner.setStrokeWidth(Screen.dp(activity, 2));
+        spinner.setColor(0xffc8161e);
         paint.setTextSize(14 * getResources().getDisplayMetrics().scaledDensity);
         setAdapter(new BaseAdapter() {
             @Override public int getCount() { return Math.max(1, pageCount); }
@@ -218,6 +222,14 @@ final class VerticalPdfReader extends ListView implements AutoCloseable {
                 String message = pageCount == 0 ? "此 PDF 没有页面" : failed.get(index)
                     ? "无法显示第 " + (index + 1) + " 页" : "正在读取第 " + (index + 1) + " 页…";
                 canvas.drawText(message, getWidth() / 2f, (top + bottom) / 2f, paint);
+                if (pageCount > 0 && !failed.get(index) && !closed && bottom > top) {
+                    float x = getWidth() / 2f, y = (top + bottom) / 2f - paint.getTextSize() * 2;
+                    float radius = paint.getTextSize() * .6f;
+                    boolean animate = android.animation.ValueAnimator.areAnimatorsEnabled();
+                    float start = animate ? android.os.SystemClock.uptimeMillis() % 1000 * .36f : -90f;
+                    canvas.drawArc(x-radius, y-radius, x+radius, y+radius, start, 250, false, spinner);
+                    if (animate) postInvalidateDelayed(50);
+                }
             }
         }
     }

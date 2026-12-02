@@ -12,6 +12,7 @@ const iconPaths={
 };
 let state={}, stack=[{page:'home'}], seq=0, version=0, incomingRoute='', toastTimer;
 let courses=[], cache=new Map(), sharedFiles=[];
+let filePreload={seen:new Set(),queue:[]};
 let courseRequest=0;
 let pageReaders=[],academicViews=[];
 let scheduleRevision=0,gradeRevision=0;
@@ -24,7 +25,7 @@ const guestSchool=new Map();
 const waiting=new Map();
 const current=()=>stack[stack.length-1];
 const standaloneChat=typeof location!=='undefined' && location.hash==='#course-assistant';
-const assistant=window.CourseAssistant?.mount({call,standalone:standaloneChat});
+const assistant=window.CourseAssistant?.mount({call,standalone:standaloneChat,platform:()=>standaloneChat?'android':state.platform});
 let previewChat=null;
 
 function updateAssistant(r){
@@ -97,7 +98,7 @@ function resetAcademic(){
 }
 function apply(s){
   if(String(state.user||'')!==String(s.user||'')){
-    resetAcademic();cache.clear();courses=[];sharedFiles=[];previewChat=null;
+    resetAcademic();cache=new Map();filePreload={seen:new Set(),queue:[]};courses=[];sharedFiles=[];previewChat=null;
     if(state.user){assistant?.hide();stack=[{page:'home'}];incomingRoute='';}
   }
   state={...s,supportsSSO:s.supportsSSO??state.supportsSSO,platform:s.platform??state.platform};
@@ -477,8 +478,56 @@ async function allCourses(store=cache){
   const [all,active,past]=await Promise.all([api('courses?'+courseQuery,true,store),api('courses?enrollment_state=active&'+courseQuery,true,store),api('courses?enrollment_state=completed&'+courseQuery,true,store)]);
   if(owner!==state.user)throw Error('当前账号已切换');
   const list=M.distinct([...active,...all,...past]).filter(c=>c.name);
-  if(request===courseRequest && (!store.isCurrent||store.isCurrent()))courses=list;
+  if(request===courseRequest && (!store.isCurrent||store.isCurrent())){
+    courses=list;
+    if(state.connected)preloadCourseDirectories(list);
+  }
   return {courses:list,active:new Set(active.map(c=>c.id))};
+}
+function courseFileNames(course,store){
+  return memo('file-names/'+course,async()=>{
+    let rows;
+    try{rows=await call('api',{path:'courses/'+course+'/files',list:true});}
+    catch(error){
+      if(/HTTP (403|404)\b/.test(error.message))return {error,scoped:new Map()};
+      throw error;
+    }
+    const byFolder=new Map(),videos=[];
+    for(const f of rows){
+      if(f.hidden_for_user)continue;
+      const file={id:f.id,display_name:f.display_name||f.filename,size:f.size,locked_for_user:f.locked_for_user};
+      const folder=String(f.folder_id);
+      if(!byFolder.has(folder))byFolder.set(folder,[]);
+      byFolder.get(folder).push(file);
+      if(f['content-type']?.startsWith('video/')||/\.(mp4|m4v|mov|webm|mkv|avi)$/i.test(file.display_name))videos.push(file);
+    }
+    return {byFolder,videos};
+  },store);
+}
+async function warmDirectory(course,store){
+  const [dirs,index]=await Promise.allSettled([api('courses/'+course+'/folders',true,store),courseFileNames(course,store)]);
+  if(dirs.status!=='fulfilled'||index.status!=='fulfilled'||!index.value.scoped)return;
+  // Some Canvas credentials allow individual directories but not the aggregate file list.
+  const {scoped}=index.value;
+  await memo('warm',async()=>{
+    for(const folder of dirs.value){
+      if(store!==cache||!state.connected)break;
+      if(folder.files_count===0||M.courseFolder(dirs.value,[folder]).folder?.id!==folder.id)continue;
+      try{await api('folders/'+folder.id+'/files',true,scoped);}
+      catch(e){if(!/HTTP (403|404)\b/.test(e.message))break;}
+    }
+  },scoped);
+}
+async function preloadCourseDirectories(list){
+  const work=filePreload,store=cache;
+  for(const {id} of list){
+    if(!work.seen.has(id)){work.seen.add(id);work.queue.push(id);}
+  }
+  if(work.running)return;
+  work.running=true;
+  // The roster puts active enrollments first. Leave network capacity for the foreground page.
+  while(work===filePreload && state.connected && work.queue.length)await warmDirectory(work.queue.shift(),store);
+  work.running=false;
 }
 const courseName=c=>courses.find(x=>x.id===Number(c))?.name||'课程';
 const teachers=c=>(c.teachers||[]).map(t=>t.display_name||t.name).filter(Boolean).join('、');
@@ -543,6 +592,7 @@ function coursePage(r){
     return active()&&courseIntro(list.courses.find(x=>x.id===Number(r.c)));
   });
   const tab=r.tab||'assignments';
+  if(tab!=='files')warmDirectory(r.c,cache);
   segments(main,[['assignments','作业'],['files','文件'],['video','课堂视频'],['scores','课程评分']],tab,t=>{r.tab=t;render();});
   const prefix='courses/'+r.c;
   if(tab==='assignments'){
@@ -585,8 +635,9 @@ function coursePage(r){
     });
   }
   loading(main,async store=>{
-    const rows=(await api(prefix+'/files',true,store)).filter(f=>!f.hidden_for_user);
-    const shown=rows.filter(f=>f['content-type']?.startsWith('video/')||/\.(mp4|m4v|mov|webm|mkv|avi)$/i.test(f.display_name));
+    const names=await courseFileNames(r.c,store);
+    if(names.error)throw names.error;
+    const shown=names.videos;
     return host=>{
       section(host,'视频文件',shown.length);
       if(!shown.length){empty(host,'本课程没有可访问的视频文件。');return;}
@@ -616,9 +667,15 @@ function courseFiles(r){
     host.append(nav);
   }
   loading(main,async store=>{
-    const folders=await api('courses/'+r.c+'/folders',true,store);
+    const [folders,names]=await Promise.all([
+      api('courses/'+r.c+'/folders',true,store),
+      courseFileNames(r.c,store)
+    ]);
     const {folder,trail,children}=M.courseFolder(folders,r.folderTrail||[]);
-    const files=folder?(await api('folders/'+folder.id+'/files',true,store)).filter(f=>!f.hidden_for_user):[];
+    let files=[];
+    if(folder)files=names.error?
+      (await api('folders/'+folder.id+'/files',true,names.scoped)).filter(f=>!f.hidden_for_user):
+      (names.byFolder.get(String(folder.id))||[]);
     return host=>{
       r.folderTrail=trail;breadcrumbs(host,trail);
       if(!children.length && !files.length){empty(host,folder?'此文件夹为空。':'本课程没有可访问的文件夹。');return;}
@@ -632,7 +689,12 @@ function courseFiles(r){
   },host=>breadcrumbs(host,r.folderTrail||[]));
 }
 function size(n){return n==null||n<0?'':n<1024?n+' B':n<1048576?(n/1024).toFixed(0)+' KB':(n/1048576).toFixed(1)+' MB';}
-function openFile(c,id){return call('file',{course:Number(c),courseName:courseName(c),id:Number(id)});}
+async function openFile(c,id){
+  const indicator=el('div','file-opening busy-label','正在打开文件…');
+  if(state.platform==='android'){indicator.setAttribute('role','status');main.append(indicator);}
+  try{return await call('file',{course:Number(c),courseName:courseName(c),id:Number(id)});}
+  finally{indicator.remove();}
+}
 function openWeb(address,name,course=current().c){
   const url=new URL(address,'https://oc.sjtu.edu.cn');if(url.protocol!=='https:')throw Error('仅支持 HTTPS 网页');
   return call('web',{url:url.href,name,...(course?{course,courseName:courseName(course)}:{})});
@@ -698,7 +760,11 @@ async function attachmentControls(zone,r,title){
       const names=sharedFiles.map(f=>f.name).join('、');
       if(!await ask('提交到「'+title+'」？',names,'确认提交'))return;
       submit.disabled=true;submit.textContent='正在上传…';
-      try{await call('submit',{course:r.c,assignment:r.a});cache.clear();toast('Canvas 已确认收到提交');render();}
+      try{
+        await call('submit',{course:r.c,assignment:r.a});
+        for(const key of cache.keys())if(!key.startsWith('file-names/')&&!/^Lcourses\/\d+\/folders$/.test(key))cache.delete(key);
+        toast('Canvas 已确认收到提交');render();
+      }
       catch(e){toast(e.message+'。请刷新核对提交记录后再重试。');submit.disabled=false;submit.textContent='提交作业';}
     },'btn primary');actions.append(submit);}
     zone.replaceChildren(box,actions);

@@ -11,7 +11,7 @@
     const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
     ctx.drawImage(source,0,0,canvas.width,canvas.height);return canvas.toDataURL('image/jpeg',.78);
   }
-  async function pdfPreview(host,url,name,cleanup,setContext) {
+  async function pdfPreview(host,url,name,cleanup,setContext,ready) {
     const pdfjs=await import('/api/pdfjs/build/pdf.min.mjs');
     if(!host.isConnected)return;
     pdfjs.GlobalWorkerOptions.workerSrc='/api/pdfjs/build/pdf.worker.min.mjs';
@@ -33,7 +33,7 @@
         slot.style.aspectRatio=String(unit.width/unit.height);slot.prepend(canvas);
         state.page=page;state.canvas=canvas;
         state.render=page.render({canvas,canvasContext:canvas.getContext('2d'),viewport:vp});
-        try{await state.render.promise;}catch(e){if(e.name!=='RenderingCancelledException')throw e;}
+        try{await state.render.promise;ready();}catch(e){if(e.name!=='RenderingCancelledException')throw e;}
         return state;
       })();
       return state.ready;
@@ -41,7 +41,7 @@
     const observer=new IntersectionObserver(entries=>{
       for(const e of entries){
         const slot=e.target;
-        if(e.isIntersecting)draw(slot).catch(()=>{if(slot.isConnected)slot.querySelector('figcaption').textContent='此页暂时无法预览';});
+        if(e.isIntersecting)draw(slot).catch(()=>{if(slot.isConnected){ready();slot.querySelector('figcaption').textContent='此页暂时无法预览';}});
         else {
           const s=states.get(slot);if(!s)continue;
           states.delete(slot);s.render?.cancel();if(s.canvas){s.canvas.remove();s.canvas.width=0;s.canvas.height=0;}
@@ -173,35 +173,44 @@
     }
     for(const node of doc.body.childNodes)append(node,wrapper);host.append(wrapper);
   }
-  async function open(op,item,args) {
-    const isRecording=op==='playRecording',name=item.name||args.title||'课堂录播',dialog=element('dialog','web-preview');
-    dialog.setAttribute('aria-label',name);
+  async function open(op,resource,args) {
+    const isRecording=op==='playRecording',dialog=element('dialog','web-preview');
+    const title=element('h2','',args.title||(isRecording?'课堂录播':'文件预览'));
+    dialog.setAttribute('aria-label',title.textContent);
     const header=element('header'),host=element('div','preview-scroll'),cleanup=[];
+    const progress=element('p','busy-label preview-busy','正在载入…');progress.setAttribute('role','status');
+    const ready=()=>progress.remove();
+    function waitFor(node,event){
+      node.addEventListener(event,ready,{once:true});
+      node.addEventListener('error',()=>{ready();if(dialog.open)host.replaceChildren(element('p','empty','载入失败，请重新打开或下载原件。'));},{once:true});
+    }
     let getContext=()=>{throw Error('资料尚未载入');},restore;
     const setContext=fn=>{getContext=fn;};
     const finish=()=>{restore?.();for(const f of cleanup.reverse())f();dialog.remove();};
-    header.append(button('返回',()=>dialog.close()),element('h2','',name));
-    const source='/api/files/'+item.id;
-    if(op==='file')header.append(link('下载原件',source+'?download=1',name));
-    if(op==='coursePage'){const original=link('学校原页',args.url);original.target='_blank';original.rel='noopener noreferrer';header.append(original);}
-    dialog.append(header,host);document.body.append(dialog);dialog.addEventListener('close',finish,{once:true});dialog.showModal();
-    restore=window.coursePreviewChat?.({course:args.course,courseName:args.courseName,title:name,host:dialog,readContext:async(model)=>await getContext(model)});
+    header.append(button('返回',()=>dialog.close()),title);
+    dialog.append(header,progress,host);document.body.append(dialog);dialog.addEventListener('close',finish,{once:true});dialog.showModal();
     try {
-      if(isRecording){recording(host,item,name,setContext,cleanup);return;}
-      if(op==='coursePage'){renderPage(host,item.html,args.url,args);setContext(()=>({title:name,text:visibleText(host)}));return;}
+      const item=await resource;if(!dialog.open)return;
+      const name=item.name||title.textContent,source='/api/files/'+item.id;
+      title.textContent=name;dialog.setAttribute('aria-label',name);
+      if(op==='file')header.append(link('下载原件',source+'?download=1',name));
+      if(op==='coursePage'){const original=link('学校原页',args.url);original.target='_blank';original.rel='noopener noreferrer';header.append(original);}
+      restore=window.coursePreviewChat?.({course:args.course,courseName:args.courseName,title:name,host:dialog,readContext:async(model)=>await getContext(model)});
+      if(isRecording){recording(host,item,name,setContext,cleanup);const video=host.querySelector('video');if(video)waitFor(video,'loadedmetadata');else ready();return;}
+      if(op==='coursePage'){renderPage(host,item.html,args.url,args);setContext(()=>({title:name,text:visibleText(host)}));ready();return;}
       const ext=name.split('.').at(-1).toLowerCase(),mime=item.mime||'';
-      if(ext==='pdf'||mime==='application/pdf'){host.textContent='正在打开 PDF…';await pdfPreview(host,source,name,cleanup,setContext);return;}
+      if(ext==='pdf'||mime==='application/pdf'){progress.textContent='正在打开 PDF…';await pdfPreview(host,source,name,cleanup,setContext,ready);return;}
       if(/^(doc[xm]?|dot[xm]?|ppt[xm]?|pps[xm]?|pot[xm]?|xls[xmb]?|xlt[xm]?|odt|ods|odp|rtf)$/.test(ext)){
-        host.classList.add('office');const frame=element('iframe');frame.title=name;
+        host.classList.add('office');const frame=element('iframe');frame.title=name;waitFor(frame,'load');
         frame.src='/api/office/'+item.id+'/index.html?theme='+(document.documentElement.classList.contains('dark')?'dark':'light')+'#'+encodeURIComponent(name);
         host.append(frame);setContext(async(model)=>{const viewer=frame.contentWindow;const value=await (viewer.officeChatAttachment?.(model)??viewer.officeChatContext?.());if(!value||!value.text&&!value.image)throw Error('请先等待文档载入，或选择一张幻灯片');return value;});return;
       }
       if(/^(png|jpe?g|gif|webp|avif|bmp)$/.test(ext)||/^image\/(?:png|jpeg|gif|webp|avif|bmp)$/.test(mime)){
-        const img=element('img','preview-image');img.src=source;img.alt=name;host.append(img);
+        const img=element('img','preview-image');waitFor(img,'load');img.src=source;img.alt=name;host.append(img);
         setContext(()=>({title:name,text:'',image:fromImage(img)}));return;
       }
       if(/^(mp4|m4v|mov|webm|mkv|mp3|m4a|wav|ogg|flac|avi|aac)$/.test(ext)||/^(audio|video)\//.test(mime)){
-        const audio=mime.startsWith('audio/')||/^(mp3|m4a|wav|ogg|flac|aac)$/.test(ext),tag=element(audio?'audio':'video','preview-image');tag.src=source;tag.controls=true;tag.preload='metadata';host.append(tag);
+        const audio=mime.startsWith('audio/')||/^(mp3|m4a|wav|ogg|flac|aac)$/.test(ext),tag=element(audio?'audio':'video','preview-image');waitFor(tag,'loadedmetadata');tag.src=source;tag.controls=true;tag.preload='metadata';host.append(tag);
         cleanup.push(()=>{tag.pause();tag.removeAttribute('src');tag.load();});
         setContext(()=>({title:name,text:'播放时间 '+Math.floor(tag.currentTime)+' 秒',...(audio?{}:{image:fromImage(tag)})}));return;
       }
@@ -212,10 +221,10 @@
         if(ext==='zip'||ext==='jar'){const ul=element('ul');for(const f of archiveNames(bytes))ul.append(element('li','',f));host.append(ul);}
         else if(ext==='csv'||ext==='tsv'){const table=element('table');for(const row of csvRows(decodeText(bytes),ext==='tsv'?'\t':',')){const tr=element('tr');for(const val of row)tr.append(element('td','',val));table.append(tr);}host.append(table);}
         else host.append(element('pre','',decodeText(bytes)));
-        setContext(()=>({title:name,text:visibleText(host)}));return;
+        setContext(()=>({title:name,text:visibleText(host)}));ready();return;
       }
       throw Error('此格式可下载后使用对应应用打开。');
-    } catch(e){if(host.isConnected)host.replaceChildren(element('p','empty',e.message||'无法打开资料')); }
+    } catch(e){ready();if(host.isConnected)host.replaceChildren(element('p','empty',e.message||'无法打开资料')); }
   }
   window.WebPreview={open};
 })();
