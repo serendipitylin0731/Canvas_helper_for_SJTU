@@ -5,6 +5,53 @@ from ctypes import wintypes
 from web.ai import ServiceError
 
 
+def make_close_dialog():
+    from System.Drawing import SystemFonts
+    from System.Windows.Forms import (AutoScaleMode, AutoSizeMode, Button, DialogResult, FlowDirection,
+                                      FlowLayoutPanel, Form, FormBorderStyle, FormStartPosition, Label, Padding)
+
+    dialog = Form()
+    dialog.Text = "关闭 Canvas Helper"
+    dialog.FormBorderStyle = FormBorderStyle.FixedDialog
+    dialog.StartPosition = FormStartPosition.CenterParent
+    dialog.ShowInTaskbar = dialog.ShowIcon = dialog.MaximizeBox = dialog.MinimizeBox = False
+    dialog.Font = SystemFonts.MessageBoxFont
+    dialog.AutoScaleMode = AutoScaleMode.Font
+    dialog.AutoSize = True
+    dialog.AutoSizeMode = AutoSizeMode.GrowAndShrink
+
+    content = FlowLayoutPanel()
+    content.FlowDirection = FlowDirection.TopDown
+    content.AutoSize = True
+    content.WrapContents = False
+    content.Padding = Padding(16)
+    message = Label()
+    message.AutoSize = True
+    message.Margin = Padding(3, 3, 3, 14)
+    message.Text = "最小化后，点击系统托盘图标即可回到当前页面。"
+    content.Controls.Add(message)
+
+    actions = FlowLayoutPanel()
+    actions.AutoSize = True
+    actions.WrapContents = False
+    for name, title, result in (("tray", "最小化到系统托盘", DialogResult.No),
+                                ("quit", "完全退出", DialogResult.Yes),
+                                ("cancel", "取消", DialogResult.Cancel)):
+        choice = Button()
+        choice.Name = name
+        choice.Text = title
+        choice.AutoSize = True
+        choice.Padding = Padding(6, 3, 6, 3)
+        choice.DialogResult = result
+        actions.Controls.Add(choice)
+        if result == DialogResult.Cancel:
+            dialog.CancelButton = choice
+    content.Controls.Add(actions)
+    dialog.Controls.Add(content)
+    dialog.ActiveControl = dialog.CancelButton
+    return dialog
+
+
 class WindowFrame:
     def __init__(self, window, preferences, *, smoke=False):
         self.window = window
@@ -36,9 +83,8 @@ class WindowFrame:
         form.Shown += resize_border
         resize_border()
 
-        from System.Drawing import Point
-        from System.Windows.Forms import (Application, CloseReason, ContextMenuStrip, MouseButtons, NotifyIcon,
-                                          ToolStripItemDisplayStyle)
+        from System.Windows.Forms import (Application, CloseReason, ContextMenuStrip, DialogResult, MouseButtons,
+                                          NotifyIcon, ToolStripItemDisplayStyle)
 
         def menu(choices):
             result = ContextMenuStrip()
@@ -48,7 +94,7 @@ class WindowFrame:
                 item.Click += callback
             return result
 
-        self.close_menu = menu([("最小化到系统托盘", self.background), ("完全退出", self.quit)])
+        self.close_dialog = make_close_dialog()
         self.tray = NotifyIcon()
         self.tray.Icon = form.Icon
         self.tray.Text = "Canvas Helper"
@@ -59,22 +105,33 @@ class WindowFrame:
                 self.show()
 
         def closing(_sender, event):
-            if self.quitting or event.CloseReason != CloseReason.UserClosing or self.preferences.closing == "quit":
-                if not self.preferences.remember and form.webview.CoreWebView2:
-                    form.webview.CoreWebView2.CookieManager.DeleteAllCookies()
-                self.quitting = True
+            if event.Cancel:
                 return
-            event.Cancel = True
-            if self.preferences.closing == "tray":
-                self.background()
-            else:
-                self.close_menu.Show(form, Point(max(0, form.ClientSize.Width - self.close_menu.PreferredSize.Width - 4), 32))
+            if not self.quitting and event.CloseReason == CloseReason.UserClosing:
+                action = self.preferences.closing
+                if action == "ask":
+                    if self.close_dialog.Visible:
+                        event.Cancel = True
+                        self.close_dialog.Activate()
+                        return
+                    result = self.close_dialog.ShowDialog(form)
+                    if result not in (DialogResult.Yes, DialogResult.No):
+                        event.Cancel = True
+                        return
+                    action = "tray" if result == DialogResult.No else "quit"
+                if action == "tray":
+                    event.Cancel = True
+                    self.background()
+                    return
+            if not self.preferences.remember and form.webview.CoreWebView2:
+                form.webview.CoreWebView2.CookieManager.DeleteAllCookies()
+            self.quitting = True
 
         def closed(_sender, _event):
             self.tray.Visible = False
             self.tray.ContextMenuStrip.Dispose()
             self.tray.Dispose()
-            self.close_menu.Dispose()
+            self.close_dialog.Dispose()
             # A pending campus sign-in may own another WebView2 window.
             from System import Action
             for other in list(Application.OpenForms):
@@ -114,6 +171,9 @@ class WindowFrame:
     def show(self, *_):
         from System.Windows.Forms import FormWindowState
         form = self.window.native
+        if self.close_dialog.Visible:
+            self.close_dialog.Activate()
+            return
         form.Show()
         if form.WindowState == FormWindowState.Minimized:
             form.WindowState = FormWindowState.Normal

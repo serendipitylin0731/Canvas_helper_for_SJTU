@@ -272,6 +272,13 @@ function ask(title,body,yes){
     d.addEventListener('close',()=>resolve(chosen),{once:true});d.showModal();
   });
 }
+function navigationButton(label,symbol,activate,cls=''){
+  const control=button('',activate,cls);
+  control.title=label;control.setAttribute('aria-label',label);
+  const glyph=el('span','tab-icon');glyph.append(icon(symbol));
+  control.append(glyph,el('span','',label));
+  return control;
+}
 function railToggle(){
   const toggle=button('',()=>{
     const closed=!document.body.classList.contains('rail-closed');
@@ -325,21 +332,21 @@ function render(){
     }
     updateAssistant(r);return;
   }
-  if(state.connected||academicActive||state.browserDirect){
+  const refresh=webWorkspace?navigationButton('刷新','refresh',()=>refreshPage(refresh),'rail-refresh')
+    :ib('刷新','refresh',()=>refreshPage(refresh));
+  if(!webWorkspace){
     const a=el('div','line');
-    const refresh=ib('刷新','refresh',()=>refreshPage(refresh));
-    a.append(refresh);
-    if(!webWorkspace)a.append(ib('设置','settings',()=>{if(r.page!=='settings')go('settings');}));
+    a.append(refresh,ib('设置','settings',()=>{if(r.page!=='settings')go('settings');}));
     topBar.append(a);
   }
-  const destinations=webWorkspace&&(state.connected||state.browserDirect)?[...tabs,['settings','设置','settings']]:tabs;
+  const destinations=webWorkspace?[...tabs,['settings','设置','settings']]:tabs;
   for(const [key,label,symbol] of destinations){
-    const b=button('',()=>root(key),'');const on=stack[0].page===key;b.classList.toggle('active',on);if(on)b.setAttribute('aria-current','page');
+    const b=navigationButton(label,symbol,()=>root(key));const on=stack[0].page===key;b.classList.toggle('active',on);if(on)b.setAttribute('aria-current','page');
     if(webWorkspace){
-      if(key==='settings')nav.append(railToggle());
-      b.dataset.destination=key;b.title=label;b.setAttribute('aria-label',label);
+      if(key==='settings')nav.append(refresh,railToggle());
+      b.dataset.destination=key;
     }
-    const span=el('span','tab-icon');span.append(icon(symbol));b.append(span,el('span','',label));nav.append(b);
+    nav.append(b);
   }
   const views={home,courses:courseList,course:coursePage,assignment:assignmentPage,schedule,grades,settings,lesson:lessonPage,share:sharePage,anchors:anchorPage};
   if(state.browserDirect)browserConnections(r.page);
@@ -349,8 +356,7 @@ function render(){
     const feedback=el('div');feedback.id='portal-feedback';main.prepend(feedback);paintSync();
   }
   updateAssistant(r);
-  const refresh=topBar.querySelector('[aria-label="刷新"]');
-  if(refresh&&!pageReaders.length&&(!state.browserDirect||sourcesFor(r.page).every(s=>state[s+'Status']==='ready')))refresh.remove();
+  if(!pageReaders.length&&(!state.browserDirect||sourcesFor(r.page).every(s=>state[s+'Status']==='ready')))refresh.remove();
 }
 let pendingBrowserCheck, returnFromSchool=false;
 function sourcesFor(page){
@@ -1127,7 +1133,7 @@ function calendarControls(host,date){
     pending=read.then(accept).catch(error=>{
       if(!active())return false;
       needsLogin=schoolLoginRequired(error);
-      status.textContent=needsLogin?'交我办日程需要登录，点顶部刷新继续。':'交我办日程暂未更新，可点顶部刷新重试。';
+      status.textContent=needsLogin?'交我办日程需要登录，点击「刷新」继续。':'交我办日程暂未更新，可点击「刷新」重试。';
       status.hidden=false;throw error;
     }).finally(()=>{pending=null;});
     return pending;
@@ -1225,7 +1231,7 @@ function lessonSection(host,date,week,schedulePage=false,selectDay){
     const all=[...local,...remote,...extras].filter(x=>week?(x.date>=first&&x.date<=last):x.date===date).sort((a,b)=>a.date.localeCompare(b.date)||a.sort-b.sort);
     if(!all.length && schedulePage){
       const linked=stored('scheduleAt','');
-      empty(content,linked?'这段时间没有日程。':'这段时间还没有日程。点顶部刷新可读取课程安排。');
+      empty(content,linked?'这段时间没有日程。':'这段时间还没有日程。点击「刷新」可读取课程安排。');
     }
     timeline(content,date,week,all,selectDay);
     if(problem)content.append(el('p','half-note','Canvas 课程日历读取失败 · '+problem));
@@ -1472,7 +1478,7 @@ function anchorPage(){
   const paint=()=>updateSection(zone,host=>{
     const terms=stored('terms',{}),anchors=stored('anchors',{});
     const keys=Object.keys(terms).filter(k=>terms[k].lessons.length);
-    if(!keys.length)empty(host,'点顶部刷新，查看有排课的学期。');
+    if(!keys.length)empty(host,'点击「刷新」，查看有排课的学期。');
     const box=el('div','box');host.append(box);
     keys.sort(M.compareNames).reverse().forEach(k=>{
       const row=el('label','row-field'),input=el('input');row.append(el('span','',M.termName(k)));
@@ -1515,7 +1521,7 @@ function grades(){
   const paint=()=>updateSection(zone,host=>{
     const rows=stored('officialGrades',[]);
     if(state.browserDirect&&state.academicStatus!=='ready')return;
-    if(!stored('gradesAt',''))empty(host,'点顶部刷新，查看各学期的教务成绩。');
+    if(!stored('gradesAt',''))empty(host,'点击「刷新」，查看各学期的教务成绩。');
     else{
       const note=el('p','half-note','上次同步 · '+exact(stored('gradesAt','')));note.dataset.syncTime='';
       host.append(note);
