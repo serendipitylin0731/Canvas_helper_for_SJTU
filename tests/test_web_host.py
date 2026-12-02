@@ -80,6 +80,13 @@ class SchoolWindowTests(TestCase):
         original.start()
         try:
             self.assertTrue(entered.wait(2))
+            self.assertTrue(self.host.pending(self.first))
+            self.assertFalse(self.host.pending(self.second))
+            self.assertFalse(self.host.link(self.first, False, wait_for_window=False))
+            with patch.object(self.host.binding.login, "focus", return_value=True) as focus:
+                self.assertFalse(self.host.focus(self.second))
+                self.assertTrue(self.host.focus(self.first))
+                focus.assert_called_once()
             with patch.object(web_host.Future, "result", autospec=True, side_effect=observe_wait) as waiting:
                 duplicate.start()
                 refreshed.start()
@@ -94,6 +101,8 @@ class SchoolWindowTests(TestCase):
         self.assertEqual(results, {"original": True, "clicked again": True, "refreshed": True})
         self.sign.assert_called_once()
         self.assertEqual(self.first.school.user, "24")
+        self.host.forget(self.first, pending_only=True)
+        self.assertTrue(self.host.owns(self.first))
 
     def test_new_browser_login_clears_before_open_and_revokes_previous_credentials(self):
         self.assertTrue(self.host.link(self.first, True))

@@ -27,7 +27,17 @@
     return v;
   }
   async function rpc(op,args={}) {
-    return response(await fetch('/api/device/'+op,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(args),credentials:'same-origin',cache:'no-store'}));
+    const limit={state:4500,resumeSSO:18000,focusLocalSSO:4000,cancelLocalSSO:4000,loginSSO:310000}[op];
+    const controller=limit ? new AbortController() : undefined;
+    const timer=controller && setTimeout(()=>controller.abort(),limit);
+    try{
+      return await response(await fetch('/api/device/'+op,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(args),credentials:'same-origin',cache:'no-store',signal:controller?.signal}));
+    }catch(error){
+      if(controller?.signal.aborted)throw Error('学校登录暂时没有响应，可以重试。');
+      throw error;
+    }finally{
+      if(controller)clearTimeout(timer);
+    }
   }
   function state(s) {
     if ('oauthAvailable' in s) oauthAvailable=!!s.oauthAvailable;

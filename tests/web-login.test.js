@@ -49,7 +49,7 @@ function browser({local=true, extension=false, native=false, oauth=false, popupA
   };
   const document={querySelector:()=>null,addEventListener(){}};
   const context={
-    document,window,location,localStorage,sessionStorage,navigator:{},URL,crypto:webcrypto,
+    document,window,location,localStorage,sessionStorage,navigator:{},URL,crypto:webcrypto,AbortController,
     setTimeout,clearTimeout,setInterval,clearInterval,matchMedia:()=>({addEventListener(){}}),
     async fetch(url){
       const op=url.slice('/api/device/'.length);

@@ -78,6 +78,15 @@ class Login:
         self.academic = academic_service
         self.guard = threading.Lock()
         self.serial = 0
+        self.active_window = None
+
+    def focus(self):
+        with self.guard:
+            window = self.active_window
+        if window:
+            window.restore()
+            window.show()
+        return window is not None
 
     def clear(self):
         with self.guard:
@@ -111,6 +120,11 @@ class Login:
         cookie = ""
         teaching_cookie = ""
         try:
+            if interactive:
+                with self.guard:
+                    if serial != self.serial:
+                        return False
+                    self.active_window = window
             while not closed.wait(0.25) and time.monotonic() < deadline:
                 with self.guard:
                     if serial != self.serial:
@@ -177,6 +191,9 @@ class Login:
                 # After a verified Canvas login, a school outage must not strand the student.
 
         finally:
+            with self.guard:
+                if self.active_window is window:
+                    self.active_window = None
             if not closed.is_set():
                 try:
                     window.destroy()

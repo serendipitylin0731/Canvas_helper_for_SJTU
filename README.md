@@ -20,7 +20,7 @@ python3 -m web.server
 
 Windows 也可使用 `py -3 -m web.server`。默认地址为 `http://127.0.0.1:8765/`。运行 `python3 -m web.server --port 13333` 可改用 `http://127.0.0.1:13333/`。网页中输入的 Canvas 密钥仅留在当前浏览器对应的服务端内存会话，服务重启或会话过期后需重新输入。课程对话和已导入的教务数据按账号保存在浏览器本地。
 
-**本机网页登录**　在 Windows x64 或带 Windows 互操作的 WSL 中，解压完整 Web ZIP，启动服务后点击「用 jAccount 登录」。随包提供的 Windows 程序会打开学校官方认证窗口。完成认证后，窗口关闭，原网页即可查看课程、课表和成绩。关闭认证窗口后可以在原网页重试。同一浏览器中打开相同地址的多个标签页会共用这次认证。登录时刷新网页也会继续等候结果，认证成功后自动进入首页。换浏览器或重启本机服务需重新连接。Windows 上也可以直接运行 `Canvas-Helper-1.4.2-Windows-x64.exe --serve-web --port 13333`。Linux 图形桌面安装 pywebview 的 GTK/WebKit 后端后也支持本机学校窗口。
+**本机网页登录**　在 Windows x64 或带 Windows 互操作的 WSL 中，解压完整 Web ZIP，启动服务后点击「用 jAccount 登录」。随包提供的 Windows 程序会打开学校官方认证窗口。完成认证后，窗口关闭，原网页即可查看课程、课表和成绩。关闭认证窗口后可以在原网页重试。同一浏览器中打开相同地址的多个标签页会共用这次认证。登录时刷新网页会显示当前认证状态，可切回学校窗口或取消，认证成功后自动进入首页。换浏览器或重启本机服务需重新连接。Windows 上也可以直接运行 `Canvas-Helper-1.4.3-Windows-x64.exe --serve-web --port 13333`。Linux 图形桌面安装 pywebview 的 GTK/WebKit 后端后也支持本机学校窗口。
 
 **复用浏览器中的校园登录**　Chrome 或 Edge 可以加载 Web ZIP 内的 `web/portal-extension` 扩展。点击「用 jAccount 登录」会自动打开学校标签页，首次关联需要在学校页面确认。扩展支持本机 `127.0.0.1` 和 `localhost` 的 8765、13333 端口。没有本机学校窗口的环境也可以使用这种方式。
 

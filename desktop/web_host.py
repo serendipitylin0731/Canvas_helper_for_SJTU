@@ -1,5 +1,6 @@
 """Run the loopback web app and its private school sign-in window in one process."""
 
+import contextlib
 import os
 import sys
 import tempfile
@@ -60,33 +61,58 @@ class LocalWindow:
         with self.guard:
             return bool(self.binding and self.binding.session is session and self.binding.verified)
 
-    def forget(self, session):
+    def pending(self, session):
+        with self.guard:
+            if not self.attempt or self.attempt[0] is not session or self.binding is not self.attempt[3]:
+                return ""
+            return "window" if self.attempt[1] else "checking"
+
+    def focus(self, session):
+        with self.guard:
+            record = self.binding
+            if not record or record.session is not session or not self.attempt or not self.attempt[1]:
+                return False
+        return record.login.focus()
+
+    def forget(self, session, *, pending_only=False):
         with self.guard:
             if not self.binding or self.binding.session is not session:
                 return
+            if pending_only and (not self.attempt or self.attempt[3] is not self.binding):
+                return
+            result = self.attempt[2] if pending_only else None
             self.binding.revoke()
             self.binding = None
         if self.windows.acquire(blocking=False):
             self._release_window()
+        if result:
+            # Give the cancelled window time to close before enabling another attempt.
+            with contextlib.suppress(Exception):
+                result.result(timeout=2)
 
     def _release_window(self, *, sign_in=False):
-        with self.guard:
-            try:
+        try:
+            with self.guard:
                 if sign_in:
                     self.attempt = None
-                if self.binding is None:
-                    self.control.clear_cookies()
-            finally:
-                self.windows.release()
+                clear_cookies = self.binding is None
+            if clear_cookies:
+                self.control.clear_cookies()
+        finally:
+            self.windows.release()
 
-    def link(self, session, interactive):
+    def link(self, session, interactive, *, wait_for_window=True):
         while True:
             with self.guard:
                 pending = self.attempt
                 record = self.binding
                 same_browser = record is not None and record.session is session
                 if pending and pending[0] is session:
+                    if not interactive and not wait_for_window:
+                        return False
                     _, was_interactive, result, record = pending
+                    if interactive and record.cancelled.is_set():
+                        raise ServiceError(409, "学校登录窗口正在关闭，请稍后重试。")
                 elif not interactive and not (same_browser and record.verified):
                     return False
                 elif self.windows.acquire(blocking=False):
@@ -94,8 +120,6 @@ class LocalWindow:
                         if not same_browser:
                             if record:
                                 record.revoke()
-                            self.binding = None
-                            self.control.clear_cookies()
                             record = self.binding = Binding(session)
                     except Exception:
                         self.windows.release()
@@ -116,7 +140,7 @@ class LocalWindow:
                 return connected
             # An explicit click may follow an unsuccessful background check.
         try:
-            connected = self._connect(session, record, interactive)
+            connected = self._connect(session, record, interactive, clear_cookies=not same_browser)
         except Exception as error:
             result.set_exception(error)
             raise
@@ -124,8 +148,12 @@ class LocalWindow:
             result.set_result(connected)
             return connected
 
-    def _connect(self, session, record, interactive):
+    def _connect(self, session, record, interactive, *, clear_cookies):
         try:
+            if clear_cookies:
+                self.control.clear_cookies()
+            if record.cancelled.is_set():
+                return False
             # Stage the result so that a simultaneous logout cannot restore a cancelled identity.
             candidate = SimpleNamespace(school=school.SchoolSession(), personal=None)
             connected = False

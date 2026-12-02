@@ -14,9 +14,9 @@ function launch(saved, authenticate, school = async () => null, sso) {
   let nativeReady;
   const ready = new Promise(resolve => { nativeReady = resolve; });
   const snapshot = { hasSaved: saved, connected: false, user: saved ? 'fixture' : '' };
-  if(sso)Object.assign(snapshot,{supportsSSO:true,platform:sso.platform,autoSSO:sso.autoSSO,signedOut:sso.signedOut});
+  if(sso)Object.assign(snapshot,{supportsSSO:true,platform:sso.platform,autoSSO:sso.autoSSO,signedOut:sso.signedOut,localWindowSSO:sso.localWindowSSO});
   const context = vm.createContext({
-    Model, window: {}, frames, setInterval() {},
+    Model, window: {}, frames, setInterval() {}, setTimeout:sso?.setTimeout??setTimeout,clearTimeout,
     localStorage: {
       getItem: key => cache.get(key) ?? null,
       setItem: (key, value) => cache.set(key, value),
@@ -27,7 +27,7 @@ function launch(saved, authenticate, school = async () => null, sso) {
       invoke(id, op) {
         operations.push(op);
         Promise.resolve().then(() => {
-          if (op === 'state') return snapshot;
+          if (op === 'state') return sso?.state ? sso.state(snapshot) : snapshot;
           if (op === 'resumeLogin') return authenticate(snapshot);
           if (op === 'resumeAcademic') return school();
           if (op === 'resumeSSO') return sso.resume(snapshot);
@@ -44,6 +44,26 @@ function launch(saved, authenticate, school = async () => null, sso) {
   run('render=()=>frames.push({connected:state.connected,restoring,page:current().page})');
   return { operations, frames, run, ready, cache };
 }
+
+test('an existing school window keeps the web login screen responsive and completes after a status check', async () => {
+  const timers=[];
+  let completed=false;
+  const app=launch(false,()=>null,async()=>null,{
+    platform:'web',localWindowSSO:true,
+    setTimeout:fn=>timers.push(fn),
+    resume:snapshot=>({...snapshot,ssoPending:'window'}),
+    state:snapshot=>completed ? {...snapshot,ssoPending:'',connected:true,user:'42'} : snapshot,
+  });
+  await app.ready;
+  await new Promise(setImmediate);
+  assert.equal(app.run('state.ssoPending'),'window');
+  assert.equal(app.run('restoring'),false);
+  completed=true;
+  await timers.shift()();
+  assert.equal(app.run('state.connected'),true);
+  assert.equal(app.run('state.user'),'42');
+  assert.equal(app.operations.filter(op=>op==='resumeSSO').length,1);
+});
 
 test('automatic login finishes before showing a saved account and opens the pending assignment', async () => {
   const app = launch(true, snapshot => ({ ...snapshot, connected: true }));

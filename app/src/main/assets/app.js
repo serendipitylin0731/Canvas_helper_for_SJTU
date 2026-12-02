@@ -11,6 +11,7 @@ const iconPaths={
 let state={}, stack=[{page:'home'}], seq=0, version=0, incomingRoute='', toastTimer;
 let courses=[], cache=new Map(), sharedFiles=[];
 let restoring=false, signingIn=false, loginError='';
+let loginPoll;
 const signedOutKey='canvas-helper:sso-signed-out';
 let loginGeneration=0;
 let academicActive=false, resumingAcademic=false, portalEpoch=0;
@@ -107,9 +108,9 @@ window.systemTheme=dark=>{if(state.theme==='system'){state.dark=dark;document.do
 window.addEventListener?.('storage',e=>{
   if(e.key===signedOutKey && e.newValue==='1' && state.supportsSSO){
     loginGeneration++;restoring=false;signingIn=false;loginError='';
-    apply({...state,connected:false,user:''});root('home');
+    apply({...state,connected:false,user:'',ssoPending:false});root('home');
   }
-  if(e.key==='canvas-helper:school-signed-in' && e.newValue && state.platform==='web' && !state.connected && !signedOut()){
+  if(e.key==='canvas-helper:school-signed-in' && e.newValue && state.platform==='web' && !state.connected && !state.ssoPending && !signedOut()){
     unifiedLogin(false);
   }
 });
@@ -215,9 +216,18 @@ function guestPage(page){
 function schoolLoginPage(){
   heading(main,'登录 Canvas Helper','上海交通大学');
   const card=el('section','box guest-card sso-card');
-  if(restoring || signingIn){
-    const label=el('p','',restoring?'正在检查已有的交大登录状态…':'请在学校登录窗口完成 jAccount 认证…');
+  const localWindow=state.platform==='web' && state.localWindowSSO;
+  const checking=restoring || state.ssoPending==='checking';
+  if(restoring || signingIn || state.ssoPending){
+    const label=el('p','',checking?'正在检查已有的交大登录状态…':'请在学校登录窗口完成 jAccount 认证…');
     label.setAttribute('role','status');card.append(label);
+    if(localWindow){
+      if(checking)card.append(button('用 jAccount 登录',()=>unifiedLogin(true),'btn primary wide'));
+      else card.append(button('切回学校登录窗口',async()=>{
+        if(!await call('focusLocalSSO'))toast('学校窗口尚未打开，可以稍后再试或取消登录。');
+      },'btn primary wide'));
+      if(!restoring)card.append(button('取消登录',cancelLocalLogin,'text-btn'));
+    }
   }else{
     card.append(el('h2','','交大统一身份认证'),el('p','half-note','使用 jAccount 登录，进入 Canvas 课程并同步教务课表和成绩。'));
     if(loginError){const warning=el('p','sso-feedback',loginError);warning.setAttribute('role','status');card.append(warning);}
@@ -230,8 +240,50 @@ function schoolLoginPage(){
   }
   main.append(card);
 }
+function continueSchoolLogin(checked){
+  apply(checked);
+  rememberSignOut(false);
+  restoreAcademic();
+  handleIncoming();
+}
+function watchSchoolLogin(attempt,deadline=Date.now()+310000){
+  clearTimeout(loginPoll);
+  loginPoll=setTimeout(async()=>{
+    if(attempt!==loginGeneration || signedOut())return;
+    try{
+      const latest=await call('state');
+      if(attempt!==loginGeneration || signedOut())return;
+      if(latest.ssoPending && Date.now()<deadline){watchSchoolLogin(attempt,deadline);return;}
+      if(latest.connected && latest.user && !latest.ssoPending){
+        loginError='';continueSchoolLogin(latest);
+      }else{
+        apply({...latest,connected:false,ssoPending:false});
+        loginError='尚未完成学校登录，可以重新打开学校窗口。';
+      }
+    }catch(e){
+      if(attempt!==loginGeneration)return;
+      state.ssoPending=false;loginError=e.message;
+    }
+    render();
+  },1000);
+}
+async function cancelLocalLogin(){
+  const attempt=++loginGeneration;
+  clearTimeout(loginPoll);
+  try{
+    const latest=await call('cancelLocalSSO');
+    if(attempt!==loginGeneration)return;
+    if(latest.connected && latest.user)continueSchoolLogin(latest);
+    else apply({...latest,ssoPending:false});
+  }catch(e){
+    if(attempt!==loginGeneration)return;
+    state.ssoPending=false;loginError=e.message;
+  }finally{
+    if(attempt===loginGeneration){signingIn=false;restoring=false;render();}
+  }
+}
 async function unifiedLogin(interactive,autoOpen=false){
-  if(signingIn||restoring)return;
+  if(signingIn || (restoring && !(interactive && state.platform==='web' && state.localWindowSSO)))return;
   const attempt=++loginGeneration;
   const explicitlyOut=signedOut()||state.signedOut===true;
   if(!interactive && explicitlyOut){render();return;}
@@ -240,7 +292,9 @@ async function unifiedLogin(interactive,autoOpen=false){
   try{
     const checked=await call(interactive?'loginSSO':'resumeSSO');
     if(attempt!==loginGeneration)return;
-    if(!signedOut() && checked?.connected && checked.user!=null && String(checked.user).trim()){
+    if(!signedOut() && checked?.ssoPending && !interactive){
+      apply({...checked,connected:false});watchSchoolLogin(attempt);
+    }else if(!signedOut() && checked?.connected && checked.user!=null && String(checked.user).trim()){
       apply({...checked,connected:true});rememberSignOut(false);
     }else{
       state.connected=false;

@@ -296,8 +296,10 @@ class Handler(BaseHTTPRequestHandler):
             "oauthAvailable": app.oauth.configured,
             "localWindowSSO": app.local_window is not None,
         }
-        if app.local_window and app.local_window.owns(session) and session.school.canvas_cookie:
-            result["authMode"] = "localWindow"
+        if app.local_window:
+            result["ssoPending"] = app.local_window.pending(session)
+            if app.local_window.owns(session) and session.school.canvas_cookie:
+                result["authMode"] = "localWindow"
         return result
 
     def sso(self, session, interactive):
@@ -314,11 +316,11 @@ class Handler(BaseHTTPRequestHandler):
                 raise ServiceError(401, "未完成学校登录，可再次使用 jAccount 登录。")
             return self.sso_state(session)
         if app.local_window and (interactive or not session.school.token):
-            if app.local_window.link(session, interactive):
+            if app.local_window.link(session, interactive, wait_for_window=False):
                 return self.sso_state(session)
             if interactive:
                 raise ServiceError(401, "学校登录窗口已关闭或认证未完成，请重新登录。")
-            return self.sso_state(session, {**session.school.state(), "connected": False})
+            return self.sso_state(session)
         if interactive:
             with app.session_lock:
                 self.flow_cookie, address = app.oauth.start(
@@ -457,6 +459,12 @@ class Handler(BaseHTTPRequestHandler):
             args = self.read_json()
             if op in ("resumeSSO", "loginSSO"):
                 result = self.sso(session, op == "loginSSO")
+            elif app.local_window and op in ("focusLocalSSO", "cancelLocalSSO"):
+                if op == "focusLocalSSO":
+                    result = app.local_window.focus(session)
+                else:
+                    app.local_window.forget(session, pending_only=True)
+                    result = self.sso_state(session)
             elif op.startswith("webSSO"):
                 if app.desktop_store or app.public:
                     raise ServiceError(403, "浏览器扩展仅连接本机服务。")
