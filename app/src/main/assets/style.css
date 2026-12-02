@@ -211,6 +211,3 @@ button.agenda-week-head { border-inline-end: 1px solid var(--line); }
 @media (min-width: 721px) {
   .campus-shortcuts { max-width: 28rem; }
 }
-.campus-code-help p { margin-block: 12px 8px; }
-.campus-code-help a { display: inline-block; text-underline-offset: .2em; }
-.campus-code-help .btn { text-decoration: none; }

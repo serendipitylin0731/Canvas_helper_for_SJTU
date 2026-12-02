@@ -666,13 +666,15 @@ function dashboardTasks(host){
 function home(){
   const today=M.dateKey(),d=new Date(today+'T12:00:00+08:00');
   heading(main,'今日概览',d.toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai',month:'long',day:'numeric',weekday:'long'}));
-  const shortcuts=el('div','campus-shortcuts');
-  shortcuts.setAttribute('role','group');shortcuts.setAttribute('aria-label','校园快捷入口');
-  for(const [label,symbol,action] of [['思源码','campusCode',openCampusCode],['扫一扫','scanCode',scanPicture]]){
-    const shortcut=button('',action,'campus-shortcut');
-    shortcut.append(icon(symbol),el('span','',label));shortcuts.append(shortcut);
+  if(state.platform==='android'){
+    const shortcuts=el('div','campus-shortcuts');
+    shortcuts.setAttribute('role','group');shortcuts.setAttribute('aria-label','校园快捷入口');
+    for(const [label,symbol,action] of [['思源码','campusCode',openCampusCode],['扫一扫','scanCode',scanPicture]]){
+      const shortcut=button('',action,'campus-shortcut');
+      shortcut.append(icon(symbol),el('span','',label));shortcuts.append(shortcut);
+    }
+    main.append(shortcuts);
   }
-  main.append(shortcuts);
   let tasksHost=main,scheduleHost=main;
   if(webWorkspace){
     const dashboard=el('div','workspace-dashboard');
@@ -1034,32 +1036,11 @@ function timeline(host,date,week,events,selectDay){
   view.append(grid);host.append(view);
 }
 let qrDecoder;
-function mobileCampusDevice(){
-  return state.platform==='android'||(state.platform==='web'&&
-    (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)));
-}
 async function openCampusCode(){
-  if(state.platform==='android'){
-    if(!await call('campusShortcut',{action:'unicode'}))toast('已打开交我办，请点「思源码」');
-    return;
-  }
-  const dialog=el('dialog','campus-code-help'),title=el('h2','','思源码');
-  dialog.setAttribute('aria-label','思源码');
-  const guide=el('a','text-btn','设置手机桌面快捷方式');
-  guide.href='https://net.sjtu.edu.cn/info/1315/4688.htm';guide.target='_blank';guide.rel='noopener noreferrer';
-  const actions=el('footer'),close=button('关闭',()=>dialog.close());
-  const launch=el('a','btn primary','打开交我办思源码');
-  launch.href='taskcenter://edu.sjtu.push/unicode';
-  const mobile=mobileCampusDevice();
-  if(mobile)actions.append(launch);
-  actions.append(close);
-  dialog.append(title,el('p','','在手机交我办首页点「思源码」，即可出示本人的校园码。'),guide,actions);
-  dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal();
-  if(mobile)launch.click();
+  if(!await call('campusShortcut',{action:'unicode'}))toast('已打开交我办，请点「思源码」');
 }
 async function scanPicture(){
-  const mobile=mobileCampusDevice();
-  const dialog=el('dialog','agenda-editor'),form=el('div'),status=el('p','half-note',mobile?'拍摄清晰的二维码，或从相册选择图片。':'选择含有二维码的图片或截图。');
+  const dialog=el('dialog','agenda-editor'),form=el('div'),status=el('p','half-note','拍摄清晰的二维码，或从相册选择图片。');
   dialog.setAttribute('aria-label','扫一扫');
   status.setAttribute('role','status');
   const result=el('pre','qr-result');let generation=0;
@@ -1090,9 +1071,9 @@ async function scanPicture(){
     form.append(input,button(label,()=>input.click(),'text-btn'));
   }
   form.append(el('h2','','扫一扫'));
-  if(mobile)picker('拍照扫码',true);
-  picker(mobile?'从相册识别':'选择二维码图片',false);
-  if(state.platform==='android')form.append(button('使用交我办扫一扫',async()=>{dialog.close();if(!await call('campusShortcut',{action:'scan'}))toast('已打开交我办，请点「扫一扫」');},'text-btn'));
+  picker('拍照扫码',true);
+  picker('从相册识别',false);
+  form.append(button('使用交我办扫一扫',async()=>{dialog.close();if(!await call('campusShortcut',{action:'scan'}))toast('已打开交我办，请点「扫一扫」');},'text-btn'));
   form.append(status,result,button('关闭',()=>dialog.close()));dialog.append(form);document.body.append(dialog);
   dialog.onclose=()=>{generation++;dialog.remove();};dialog.showModal();
 }
