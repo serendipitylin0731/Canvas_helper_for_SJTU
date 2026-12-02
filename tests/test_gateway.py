@@ -7,6 +7,7 @@ import threading
 import unittest
 from unittest.mock import patch
 
+from web import VERSION
 from web.ai import RateWindow, ServiceError, payload
 from web.server import App
 from desktop.academic import lessons, grades
@@ -107,6 +108,9 @@ class ServerTests(unittest.TestCase):
         status, headers, html = self.request("GET", "/")
         self.assertEqual(status, 200)
         self.assertIn(b"/web/bridge.js", html)
+        base = f"https://github.com/serendipitylin0731/Canvas_helper_for_SJTU/releases/download/v{VERSION}/Canvas-Helper-{VERSION}"
+        for extension in (".apk", "-Windows-x64.exe"):
+            self.assertIn(f'href="{base}{extension}"'.encode(), html)
         self.assertNotIn(b"test-provider-secret", html)
         cookie = headers["Set-Cookie"].split(";")[0]
         api = {

@@ -78,15 +78,19 @@
 .workspace-area { min-width: 0; }
 .web-workspace #top,
 .web-workspace #main { width: 100%; max-width: none; margin: 0; }
-.web-workspace #top {
+.workspace-toolbar {
   position: sticky;
   top: 0;
   z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 20px;
   padding: 10px var(--gutter);
   min-height: var(--toolbar);
   background: var(--surface);
   border-bottom: 1px solid var(--line);
 }
+.web-workspace #top { flex: 1; min-width: 0; min-height: 0; padding: 0; }
 .web-workspace #main { padding: 27px var(--gutter) 46px; }
 .web-workspace :is(.workspace-brand, .text-btn):focus-visible {
   outline: 2px solid var(--accent);
@@ -161,17 +165,6 @@
 .web-workspace .weekstrip .day { border-radius: 9px; background: var(--surface); border: 1px solid var(--line); padding: 7px 5px; }
 .web-workspace .weekstrip small { font-size: .8125rem; }
 .web-workspace .weekstrip .sel { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); }
-.workspace-calendar { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 8px; align-items: stretch; }
-.calendar-day { display: flex; flex-direction: column; gap: 7px; min-height: 168px; padding: 9px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); }
-.calendar-day[data-today] { box-shadow: inset 0 2px var(--school-red); }
-.calendar-heading { margin: 1px 0 4px; color: var(--quiet); font-size: .8125rem; font-weight: 650; }
-.calendar-day .lesson { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px; border: none; border-radius: 7px; background: var(--paper); text-align: start; }
-.calendar-day .lesson .clock { flex: none; font-size: .8125rem; }
-.calendar-day .lesson > div { border: none; padding: 0; }
-.calendar-day .lesson h3 { font-size: .875rem; overflow-wrap: anywhere; }
-.calendar-day .lesson small { font-size: .75rem; line-height: 1.35; }
-.workspace-calendar + .empty { margin-top: 12px; }
-
 .workspace-grades { overflow: hidden; border-radius: 11px; }
 .workspace-grades table { width: 100%; border-collapse: collapse; text-align: start; font-size: .9375rem; }
 .workspace-grades th, .workspace-grades td { padding: 10px 16px; border-bottom: 1px solid var(--line); text-align: start; }
@@ -213,7 +206,8 @@
 .identity-title strong span { color: #f06369; }
 .identity-links { display: flex; flex-wrap: wrap; padding: 18px 0 0; margin: 0; border-top: 1px solid #ffffff36; gap: 10px 24px; list-style: none; color: #f0d0d1; font-size: .875rem; }
 .web-workspace[data-view=signin] .workspace-area { display: flex; flex-direction: column; }
-.web-workspace[data-view=signin] #top { position: static; border-bottom: 0; }
+.web-workspace[data-view=signin] .workspace-toolbar { position: static; justify-content: flex-end; border-bottom: 0; }
+.web-workspace[data-view=signin] .workspace-toolbar:has(> :only-child:empty) { display: none; }
 .web-workspace[data-view=signin] #top:empty { display: none; }
 .web-workspace[data-view=signin] #main { flex: 1; display: flex; flex-direction: column; align-items: stretch; justify-content: center; max-width: 520px; margin: 0 auto; padding: 36px var(--gutter); }
 .web-workspace[data-view=signin] .mast { margin-bottom: 16px; }
@@ -230,9 +224,6 @@
 @media (max-width: 1230px) {
   .web-workspace { --rail: 190px; --gutter: 28px; }
 }
-@media (max-width: 1000px) {
-  .workspace-calendar { grid-template-columns: repeat(4,minmax(0,1fr)); }
-}
 @media (max-width: 1030px) {
   .workspace-dashboard, .workspace-assignment { grid-template-columns: minmax(0,1fr); }
 }
@@ -244,9 +235,9 @@
   .web-workspace #tabs { flex-direction: row; justify-content: space-between; gap: 2px; }
   .web-workspace #tabs button { flex: 1; justify-content: center; padding: 5px 3px; gap: 4px; min-height: 37px; font-size: .8125rem; }
   .web-workspace #tabs .tab-icon svg { width: 16px; height: 16px; }
-  .web-workspace #top { position: static; }
+  .workspace-toolbar { position: static; gap: 8px; flex-wrap: wrap; }
+  .workspace-toolbar .client-downloads { margin-inline-start: auto; }
   .web-workspace #main { padding-top: 21px; }
-  .workspace-calendar { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .web-workspace[data-view=signin] .workspace-identity { padding: 22px; gap: 26px; }
   .identity-campus img { width: 34px; height: 34px; }
   .identity-campus { font-size: 1rem; }

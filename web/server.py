@@ -16,7 +16,7 @@ import threading
 import time
 from urllib.parse import parse_qs, urlsplit
 
-from . import school
+from . import VERSION, school
 from .oauth import CanvasOAuth
 from . import browser_school
 from .ai import Gateway, SCHOOL_API, ServiceError, config_values
@@ -159,7 +159,14 @@ class App(ThreadingHTTPServer):
 PAIR_PAGE = """<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>连接 Canvas Helper</title><link rel="stylesheet" href="/style.css"><main><h1>连接 Canvas Helper</h1>
 <form class="login-card"><label for="pair">服务配对码</label><input type="password" class="field" required id="pair" autocomplete="off">
-<button class="btn primary" type="submit">连接</button><p role="status"></p></form></main><script src="/web/pair.js"></script></html>"""
+<button class="btn primary" type="submit">连接</button><p role="status"></p></form><!-- client-downloads --></main><script src="/web/pair.js"></script></html>"""
+
+RELEASE_ASSET = f"https://github.com/serendipitylin0731/Canvas_helper_for_SJTU/releases/download/v{VERSION}/Canvas-Helper-{VERSION}"
+CLIENT_DOWNLOADS = f"""<nav class="client-downloads" aria-label="客户端下载">
+  <span>下载客户端</span>
+  <a href="{RELEASE_ASSET}.apk" referrerpolicy="no-referrer">Android <small>APK</small></a>
+  <a href="{RELEASE_ASSET}-Windows-x64.exe" referrerpolicy="no-referrer">Windows <small>x64</small></a>
+</nav>"""
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -261,9 +268,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def index(self, session):
         if not session.authorized and not self.server.oauth.configured:
-            self.reply(200, PAIR_PAGE.encode(), "text/html; charset=utf-8")
-            return
-        page = (WEB / "index.html").read_text(encoding="utf-8")
+            page = PAIR_PAGE
+        else:
+            page = (WEB / "index.html").read_text(encoding="utf-8")
+        page = page.replace("<!-- client-downloads -->", "" if self.server.desktop_store else CLIENT_DOWNLOADS)
         if self.server.desktop_store:
             page = page.replace(
                 "</head>", '<meta name="canvas-desktop" content="1"></head>'

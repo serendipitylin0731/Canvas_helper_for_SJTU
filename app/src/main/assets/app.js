@@ -618,7 +618,7 @@ function schedule(r){
   controls.append(ib('上一周','back',()=>move(M.add(date,-7))),dateInput,button('本周',()=>move(M.dateKey()),'text-btn'),ib('下一周','next',()=>move(M.add(date,7))));
   main.append(controls);weekStrip(main,date,d=>{r.date=d;r.only=!(r.only&&d===date);render();});
   section(main,r.only?'当天安排':'本周安排',null,r.only?'显示整周':'同步教务课表',r.only?()=>{r.only=false;render();}:()=>syncPortal('schedule'));
-  lessonSection(main,date,!r.only);
+  lessonSection(main,date,!r.only,true);
   if(stored('scheduleAt',''))main.append(el('p','half-note','教务上次同步 · '+exact(stored('scheduleAt',''))));
   main.append(button('教学校历与学期起点',()=>go('anchors'),'text-btn'));
 }
@@ -646,31 +646,81 @@ function lessonRow(e){
   b.append(el('span','clock',e.time),body);
   return b;
 }
-function workspaceCalendar(host,date,byDate){
-  const grid=el('div','workspace-calendar'),monday=M.monday(date),today=M.dateKey();
-  for(let i=0;i<7;i++){
-    const key=M.add(monday,i);
-    const column=el('section','calendar-day');
-    if(key===today)column.dataset.today='';
-    const heading=el('h3','calendar-heading','周'+'一二三四五六日'[i]+' · ');
-    const day=el('time','',key.slice(5).replace('-','/'));day.dateTime=key;
-    heading.append(day);column.append(heading);
-    for(const lesson of byDate.get(key)||[])column.append(lessonRow(lesson));
-    grid.append(column);
+function timetable(host,date,week,byDate){
+  const first=week?M.monday(date):date,today=M.dateKey();
+  const days=Array.from({length:week?7:1},(_,i)=>{
+    const key=M.add(first,i);
+    return {key,...M.timetableDay(byDate.get(key)||[])};
+  });
+  // SJTU's regular teaching day has 13 periods. Include any later periods supplied by the portal.
+  const last=Math.max(13,...days.flatMap(d=>d.lanes.map(l=>l.length-1)));
+  const viewport=el('div','timetable-scroll'),table=el('table',week?'timetable':'timetable single-day');
+  viewport.tabIndex=0;viewport.setAttribute('role','region');viewport.setAttribute('aria-label',week?'周课表':'日课表');
+  const axisGroup=el('colgroup','period-axis');table.append(axisGroup);
+  for(const day of days){
+    const group=el('colgroup'),lane=el('col');
+    lane.span=day.lanes.length;
+    if(week)lane.style.width=(95 / (days.length*day.lanes.length))+'%';
+    group.append(lane);table.append(group);
   }
-  host.append(grid);
+  const head=table.createTHead().insertRow();
+  const axis=el('th','period-axis','节次');axis.scope='col';head.append(axis);
+  for(const day of days){
+    const th=el('th','calendar-day','周'+'一二三四五六日'[M.weekday(day.key)]);
+    th.colSpan=day.lanes.length;th.scope='colgroup';
+    if(day.key===today)th.setAttribute('aria-current','date');
+    const stamp=el('time','',day.key.slice(5).replace('-','/'));stamp.dateTime=day.key;
+    th.append(stamp);head.append(th);
+  }
+  const body=table.createTBody();
+  for(let p=1;p<=last;p++){
+    const row=body.insertRow(),label=el('th','period-axis',String(p).padStart(2,'0'));
+    label.scope='row';label.setAttribute('aria-label','第 '+p+' 节');row.append(label);
+    for(const {lanes} of days){
+      for(let i=0;i<lanes.length;){
+        const block=lanes[i][p],start=i;
+        while(i<lanes.length && lanes[i][p]===block)i++;
+        if(block && p!==block.first)continue; // The cell above spans this row.
+        const cell=row.insertCell();cell.colSpan=i-start;
+        if(!block)continue;
+        const lesson=block.lesson;
+        cell.rowSpan=block.last-block.first+1;cell.className='period-booked';
+        const card=button('',()=>go('lesson',{event:lesson}),'period-course');
+        card.append(el('strong','',lesson.title));
+        if(lesson.room)card.append(el('span','',lesson.room));
+        if(lesson.teacher)card.append(el('span','',lesson.teacher));
+        card.setAttribute('aria-label',[lesson.title,lesson.date,lesson.time,lesson.room,lesson.teacher].filter(Boolean).join('，'));
+        cell.append(card);
+      }
+    }
+  }
+  viewport.append(table);
+  const hasPeriods=days.some(day=>day.lanes[0].length>0);
+  if(hasPeriods)host.append(viewport);
+  const others=days.filter(d=>d.other.length);
+  if(others.length){
+    section(host,'其他日程');
+    for(const {key,other} of others){
+      if(week)host.append(el('p','half-note',key+' · 星期'+'一二三四五六日'[M.weekday(key)]));
+      const box=el('div','box');for(const lesson of other)box.append(lessonRow(lesson));host.append(box);
+    }
+  }
+  if(!hasPeriods)host.append(viewport);
 }
-function lessonSection(host,date,week){
+function lessonSection(host,date,week,showTable=false){
   const local=M.eventsForWeek(stored('terms',{}),stored('anchors',{}),date);
   const paint=(zone,remote,problem)=>{
+    const scroll=zone.querySelector('.timetable-scroll')?.scrollLeft||0;
     zone.replaceChildren();const all=[...local,...remote].filter(x=>week||x.date===date).sort((a,b)=>a.date.localeCompare(b.date)||a.sort-b.sort);
     const byDate=new Map();all.forEach(e=>{if(!byDate.has(e.date))byDate.set(e.date,[]);byDate.get(e.date).push(e);});
-    if(webWorkspace&&week)workspaceCalendar(zone,date,byDate);
     if(!all.length){
       const linked=stored('scheduleAt','');
       empty(zone,linked?'这段时间没有排课。':'连接教学信息服务网，可查看教室、教师和节次。',linked?null:'同步教务课表',()=>syncPortal('schedule'));
     }
-    if(!webWorkspace||!week)for(const [d,rows] of byDate){
+    if(showTable){
+      timetable(zone,date,week,byDate);
+      if(scroll)zone.querySelector('.timetable-scroll').scrollLeft=scroll;
+    }else for(const [d,rows] of byDate){
       if(week)zone.append(el('p','half-note',d+' · 星期'+'一二三四五六日'[M.weekday(d)]));
       const box=el('div','box');zone.append(box);
       rows.forEach(e=>box.append(lessonRow(e)));

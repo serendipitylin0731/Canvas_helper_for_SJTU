@@ -41,6 +41,29 @@ test('2026 public holiday substitution crosses teaching weeks',()=>{
   assert.equal(M.eventsForWeek(rows,{},'2026-10-02').length,0);
 });
 
+test('portal period formats keep contiguous runs and gaps from cached semesters',()=>{
+  const base={xqj:1,zcd:'1周'};
+  const lessons=[{jcs:'第１、２、４～６节'},{jc:'(11-12-13节)'},{jcs:'待定',jc:'3节'},
+    {jcs:'未排'},{jcs:'8-7'},{jcs:'1000000000'}].map((row,i)=>({...base,...row,kcmc:String(i)}));
+  const events=M.eventsForWeek({'2026-3':{lessons}}, {}, '2026-09-14')
+    .sort((a,b)=>a.title.localeCompare(b.title));
+  assert.deepEqual(events.map(e=>e.periods),[
+    [{first:1,last:2},{first:4,last:6}],[{first:11,last:13}],[{first:3,last:3}],[],[],[]
+  ]);
+  assert.equal(events[0].time,'第 1–2、4–6 节');
+});
+test('overlapping courses remain individually accessible and free periods stay empty',()=>{
+  const spans=(...ranges)=>ranges.map(([first,last])=>({first,last}));
+  const a={periods:spans([1,3],[11,13])},b={periods:spans([2,4])},c={periods:spans([3,3])},other={time:'全天'};
+  const {lanes,other:unslotted}=M.timetableDay([c,b,a,other]);
+  assert.equal(lanes.length,3);
+  assert.deepEqual(lanes.map(l=>l[3].lesson),[a,b,c]);
+  assert.equal(lanes[0][1],lanes[0][3]);
+  assert.ok(lanes.every(l=>!l[5]));
+  assert.ok(lanes.every(l=>l[13]===lanes[0][11]));
+  assert.deepEqual(unslotted,[other]);
+});
+
 test('assignment grades use earned points followed by possible points',()=>{
   const format=(score,possible,grade,grading_type)=>M.assignmentScore({points_possible:possible,grading_type,submission:{score,grade}});
   assert.equal(format(96,100,'A','letter_grade'),'96/100');

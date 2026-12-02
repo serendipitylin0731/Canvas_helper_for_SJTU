@@ -46,6 +46,32 @@ const Model = (() => {
     ['2026-05-01','2026-05-05'],['2026-06-19','2026-06-21'],['2026-09-25','2026-09-27'],['2026-10-01','2026-10-07']];
   const substitutions={'2026-01-04':'2026-01-02','2026-05-09':'2026-05-04',
     '2026-09-20':'2026-10-02','2026-10-10':'2026-10-06'};
+  function periodRanges(raw) {
+    const text=String(raw||'').normalize('NFKC').replace(/[第节\s]/g,'').replace(/^\((.*)\)$/,'$1');
+    if(!text)return [];
+    const periods=new Set();
+    for(const part of text.split(/[,、;/]/)){
+      // Some exports enumerate every period of a class, e.g. 1-2-3.
+      if(/^\d{1,2}(?:-\d{1,2}){2,}$/.test(part)){
+        const numbers=part.split('-').map(Number);
+        if(numbers.includes(0))return [];
+        numbers.forEach(n=>periods.add(n));
+        continue;
+      }
+      const match=/^(\d{1,2})(?:[-~–—至到](\d{1,2}))?$/.exec(part);
+      if(!match)return [];
+      const first=Number(match[1]),last=Number(match[2]||first);
+      if(first<1 || last<first)return [];
+      for(let n=first;n<=last;n++)periods.add(n);
+    }
+    const ranges=[];
+    for(const n of [...periods].sort((a,b)=>a-b)){
+      const previous=ranges[ranges.length-1];
+      if(previous && previous.last===n-1)previous.last=n;
+      else ranges.push({first:n,last:n});
+    }
+    return ranges;
+  }
   function eventsForWeek(terms,anchors,date) {
     const first=monday(date),events=[];
     for(const [key,data] of Object.entries(terms)){
@@ -59,14 +85,40 @@ const Model = (() => {
         if(week<1 || week>55)continue;
         for(const row of data.lessons){
           if(Number(row.xqj)!==weekday(normal)+1 || !weeks(row.zcd).includes(week))continue;
-          const periods=String(row.jcs||row.jc||'').match(/\d+/g)||[];
+          let periods=periodRanges(row.jcs);
+          if(!periods.length)periods=periodRanges(row.jc);
+          const label=periods.map(({first,last})=>first===last?first:first+'–'+last).join('、');
           events.push({date:on,title:row.kcmc||'课程',room:row.cdmc||'',teacher:row.xm||'',
-            time:periods.length?'第 '+periods.join('–')+' 节':'节次待定',sort:Number(periods[0]||99),term:termName(key),
+            periods,time:label?'第 '+label+' 节':'节次待定',sort:periods[0]?.first||99,term:termName(key),
             code:row.kch||'',section:row.jxbmc||'',weeks:row.zcd,adjusted:normal!==on});
         }
       }
     }
     return events.sort((a,b)=>a.date.localeCompare(b.date)||a.sort-b.sort);
+  }
+  function timetableDay(lessons){
+    const blocks=[],other=[];
+    for(const lesson of lessons){
+      if(!lesson.periods?.length)other.push(lesson);
+      else for(const range of lesson.periods)blocks.push({...range,lesson});
+    }
+    blocks.sort((a,b)=>a.first-b.first||b.last-a.last);
+    // Each lane records the block occupying each period. Conflicts get adjacent lanes.
+    const lanes=[[]];
+    for(const block of blocks){
+      let index=lanes.findIndex(column=>!column[block.first]);
+      if(index===-1){index=lanes.length;lanes.push([]);}
+      block.lane=index;
+      for(let p=block.first;p<=block.last;p++)lanes[index][p]=block;
+    }
+    // Give a class the full day width wherever neighbouring lanes are free for its entire run.
+    for(const block of blocks){
+      for(let j=block.lane+1;j<lanes.length;j++){
+        if(lanes[j].slice(block.first,block.last+1).some(Boolean))break;
+        for(let p=block.first;p<=block.last;p++)lanes[j][p]=block;
+      }
+    }
+    return {lanes,other};
   }
   function distinct(rows){return [...new Map(rows.map(c=>[String(c.id),c])).values()];}
   function assignmentScore(assignment){
@@ -85,6 +137,6 @@ const Model = (() => {
       title:row.assignment?.name||row.title||'控制面板事项',due:row.assignment?.due_at||row.due_at||null}))
       .sort((a,b)=>(Date.parse(a.due)||Infinity)-(Date.parse(b.due)||Infinity));
   }
-  return {dateKey,add,monday,weekday,starts,termKey,termName,weeks,due,eventsForWeek,distinct,todoRows,dateFmt,assignmentScore};
+  return {dateKey,add,monday,weekday,starts,termKey,termName,weeks,due,eventsForWeek,timetableDay,distinct,todoRows,dateFmt,assignmentScore};
 })();
 if(typeof module!=='undefined')module.exports=Model;

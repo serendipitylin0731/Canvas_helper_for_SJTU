@@ -76,3 +76,67 @@ body{isolation:isolate}
 .sso-alternatives { margin-top: 16px; font-size: 14px; color: var(--secondary); }
 .sso-alternatives summary { cursor: pointer; }
 .sso-alternatives .text-btn { margin: 5px 0 0; }
+
+.timetable-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.timetable-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.empty + .timetable-scroll { margin-top: 12px; }
+.timetable {
+  width: 100%;
+  min-width: 51rem;
+  border-spacing: 0;
+  table-layout: fixed;
+  text-align: start;
+  font-variant-numeric: tabular-nums;
+}
+.timetable.single-day { min-width: 100%; }
+.timetable colgroup.period-axis { width: 5%; }
+.timetable.single-day colgroup.period-axis { width: 3.25rem; }
+.timetable th, .timetable td {
+  padding: 0;
+  border-inline-end: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.timetable thead th { height: 3.25rem; color: var(--secondary); font-size: .875rem; }
+.timetable thead time { display: block; color: var(--quiet); font-size: .75rem; font-weight: 500; }
+.timetable th[aria-current=date] { color: var(--accent); box-shadow: inset 0 3px var(--school-red); }
+.timetable th.period-axis {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  text-align: center;
+  background: var(--surface);
+  color: var(--quiet);
+  font-size: .8125rem;
+}
+.timetable .calendar-day { text-align: center; }
+.timetable tbody th { height: 3rem; }
+.timetable .period-booked {
+  height: 1px;
+  vertical-align: top;
+  background: var(--accent-bg);
+  box-shadow: inset 3px 0 var(--school-red);
+}
+.period-course {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 6px 9px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.period-course strong, .period-course span { display: block; }
+.period-course strong { color: var(--ink); line-height: 1.35; font-size: .9375rem; }
+.period-course span { margin-top: 2px; line-height: 1.35; font-size: .8125rem; color: var(--secondary); }
+.period-course:hover strong { color: var(--accent); }
+.period-course:focus-visible { outline-offset: -2px; }
+
+.client-downloads { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; font-size: .875rem; }
+.client-downloads > span { color: var(--quiet); }
+.client-downloads a { padding-block: 5px; color: var(--accent); font-weight: 600; text-underline-offset: .2em; }
+.client-downloads small { font: inherit; }
