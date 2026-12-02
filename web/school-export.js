@@ -17,31 +17,52 @@
     if (!Array.isArray(data[key])) throw Error('教务网未返回所需数据');
     return data;
   };
-  const pick = (row,keys) => Object.fromEntries(keys.filter(k => typeof row[k] === 'string' || typeof row[k] === 'number').map(k => [k,row[k]]));
+  const pick = (row,keys) => {
+    const result={};
+    for(const k of keys)if(typeof row[k]==='string'||typeof row[k]==='number')result[k]=row[k];
+    return result;
+  };
   try {
     const grades = [];
     for (let page=1;page<=200;page++) {
       const data = await query('/cjcx/cjcx_cxDgXscj.html?doType=query&gnmkdm=N305005',{xnm:'',xqm:'',_search:'false','queryModel.showCount':'100','queryModel.currentPage':page,'queryModel.sortName':'','queryModel.sortOrder':'asc'},'items');
-      grades.push(...data.items.map(r=>pick(r,['kcmc','cj','xf','jd','xnm','xqm','xnmmc','xqmmc','kch'])));
+      grades.push(...data.items.map(r=>pick(r,['kcmc','cj','xf','jd','xnm','xqm','xnmmc','xqmmc','kch','jxb_id'])));
       if (data.totalPage!=null ? page>=Number(data.totalPage) : data.items.length<100) break;
       if (page===200) throw Error('教务成绩分页异常');
     }
     const date=new Date(), last=date.getMonth()>=8?date.getFullYear():date.getFullYear()-1;
-    const known=grades.map(g=>Number(g.xnm)).filter(y=>y>=1980&&y<=last);
+    const known=[];
+    for(const g of grades){const year=Number(g.xnm);if(year>=1980&&year<=last)known.push(year);}
     const initial=String(Math.min(last,...known));
     const first=prompt('从哪一学年开始导出课表？例如 2023 表示 2023–2024 学年。',initial);
     if (first===null) return;
     if (!/^\d{4}$/.test(first)||Number(first)<1980||Number(first)>last) throw Error('起始学年无效');
-    const terms={}, missing=[];
+    const terms={}, missing=[];let student='';
     for(let year=Number(first);year<=last;year++) for(const part of [3,12,16]) {
       note.textContent='正在读取 '+year+'–'+(year+1)+' 学年'+({3:'秋',12:'春',16:'夏'}[part])+'季课表…';
       try {
         const t=await query('/kbcx/xskbcx_cxXsKb.html?gnmkdm=N2151',{xnm:year,xqm:part,kzlx:'ck'},'kbList');
-        terms[year+'-'+part]={start:String(t.xqksrq||t.xsxx?.xqksrq||'').slice(0,10),lessons:t.kbList.map(r=>pick(r,['kcmc','kch','jxbmc','xqj','jcs','jc','zcd','cdmc','xm','xqmc']))};
-      } catch(e) {missing.push(year+'-'+part);}
+        const owner=String(t.xsxx?.xh||t.xsxx?.XH||'').trim();
+        if(student&&owner&&student!==owner)throw Error('教务账号已切换');
+        student=owner||student;
+        terms[year+'-'+part]={start:String(t.xqksrq||t.xsxx?.xqksrq||'').slice(0,10),lessons:t.kbList.map(r=>pick(r,['kcmc','kch','xf','jxb_id','jxbmc','xqj','jcs','jc','zcd','cdmc','xm','xqmc']))};
+      } catch(e) {if(e.message==='教务账号已切换')throw e;missing.push(year+'-'+part);}
     }
     if (!Object.keys(terms).length) throw Error('未能读取课表，请检查教务登录状态');
-    const blob=new Blob([JSON.stringify({format:'sjtu-canvas-helper-academic-1',exportedAt:new Date().toISOString(),grades,terms})],{type:'application/json'});
+    let courses;
+    if(student){
+      note.textContent='正在读取个人选课名单…';
+      courses=[];
+      for(let page=1;page<=200;page++){
+        const data=await query('/xkcx/xkmdcx_cxXkmdcxIndex.html?doType=query&gnmkdm=N255010',
+          {xnm:'',xqm:'',xh:student,'queryModel.showCount':100,'queryModel.currentPage':page},'items');
+        if(data.items.some(r=>String(r.xh||r.XH||'').trim()!==student))throw Error('教务账号已切换');
+        courses.push(...data.items.map(r=>pick(r,['kcmc','xf','xnm','xqm','kch','jxb_id'])));
+        if(data.totalPage!=null?page>=Number(data.totalPage):data.items.length<100)break;
+        if(page===200)throw Error('教务选课名单分页异常');
+      }
+    }
+    const blob=new Blob([JSON.stringify({format:'sjtu-canvas-helper-academic-1',exportedAt:new Date().toISOString(),grades,terms,courses})],{type:'application/json'});
     const object=URL.createObjectURL(blob), a=document.createElement('a');
     a.href=object;a.download='交大教务课表与成绩.json';document.body.append(a);a.click();a.remove();
     setTimeout(()=>URL.revokeObjectURL(object),5000);

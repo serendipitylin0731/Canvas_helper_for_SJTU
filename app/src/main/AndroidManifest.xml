@@ -29,7 +29,6 @@
         <activity android:name=".AcademicLoginActivity" android:exported="false" android:configChanges="keyboardHidden|orientation|screenSize|uiMode" android:windowSoftInputMode="adjustResize"/>
         <activity android:name=".RecordingPlayerActivity" android:exported="false" android:configChanges="keyboardHidden|orientation|screenSize|uiMode"/>
         <activity android:name=".CampusCalendarActivity" android:exported="false"/>
-        <activity android:name=".QrScanActivity" android:exported="false" android:configChanges="keyboardHidden|orientation|screenSize|uiMode"/>
         <activity android:name=".ReaderActivity" android:exported="false" android:configChanges="keyboardHidden|orientation|screenSize|uiMode"/>
         <service android:name=".ReminderJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
     </application>

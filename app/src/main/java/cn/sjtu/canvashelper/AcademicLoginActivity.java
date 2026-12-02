@@ -39,6 +39,7 @@ public final class AcademicLoginActivity extends Activity {
     private WebView browser;
     private String kind;
     private Academic academic;
+    private AcademicBrowser queries;
     private boolean portal, checking, verifyAgain, handedOff, probing, failed;
     private int page, verifiedPage = -1, verifiedFinish = -1;
     private String entryReason = "", stage = "";
@@ -52,12 +53,14 @@ public final class AcademicLoginActivity extends Activity {
         super.onCreate(saved);
         setResult(RESULT_CANCELED);
         kind = getIntent().getStringExtra("kind");
-        academic = new Academic(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         LinearLayout buttons = new LinearLayout(this);
         add(buttons, "‹ 返回", this::finish);
-        add(buttons, "重试", () -> start(portal, "已开始重试"));
+        add(buttons, "重试", () -> {
+            if (portalDocument()) verify(true);
+            else start(portal, "已开始重试");
+        });
         add(buttons, "检查登录", () -> verify(true));
         root.addView(buttons);
         message = Screen.label(this, "", 14);
@@ -70,6 +73,8 @@ public final class AcademicLoginActivity extends Activity {
         progress.setIndeterminate(true);
         root.addView(progress);
         content = new FrameLayout(this);
+        queries = new AcademicBrowser(content,()->browser);
+        academic = new Academic(this,queries);
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
         Screen.bars(this, root);
@@ -91,6 +96,7 @@ public final class AcademicLoginActivity extends Activity {
     private void resetView() {
         handler.removeCallbacks(watch);
         handler.removeCallbacks(recheck);
+        queries.close();
         WebView old = browser;
         browser = null;
         if (old != null) {
@@ -160,6 +166,7 @@ public final class AcademicLoginActivity extends Activity {
 
         @Override public void onPageStarted(WebView v, String url, Bitmap icon) {
             if (v != browser || failed) return;
+            queries.navigating();
             page++;
             remainingChecks = 4;
             handler.removeCallbacks(recheck);
@@ -292,24 +299,24 @@ public final class AcademicLoginActivity extends Activity {
             if (explicit) status("请先完成 jAccount 认证，返回教学信息服务网后会自动确认。");
             return;
         }
-        if (checking) { verifyAgain = true; return; }
+        if (checking) { verifyAgain = true; if(explicit)status("正在确认教务登录状态…"); return; }
         checking = true;
         int attempt = load.attempt;
         if (explicit) status("正在确认教务登录状态…");
         io.execute(() -> {
             boolean valid = false;
             boolean waitForSession = false;
-            String message = "尚未检测到教务登录，请完成学校认证。";
+            String message = "";
             try {
-                valid = academic.hasSession(kind,Vault.prefs(this).getString("canvasStudent",""));
-                waitForSession = !valid;
-                if (valid) CookieManager.getInstance().flush();
+                academic.confirmSession(kind,Vault.prefs(this).getString("canvasStudent",""));
+                valid = true;
             } catch (Exception e) {
                 if (e instanceof SocketTimeoutException) message = "教务查询超时，请检查网络后重试。";
                 else if (e instanceof UnknownHostException) message = "无法连接教学信息服务网，请检查校园网或 VPN。";
                 else if (e instanceof java.io.IOException && e.getMessage()!=null &&
                         e.getMessage().startsWith("教务")) message = e.getMessage();
-                else message = "教务未返回有效的查询结果，请稍后重试。";
+                else message = "教务登录确认失败（"+e.getClass().getSimpleName()+"）。";
+                waitForSession = e instanceof Academic.QueryUnavailable || e instanceof Academic.LoginRequired;
             }
             boolean success = valid;
             boolean retry = waitForSession;
@@ -317,7 +324,7 @@ public final class AcademicLoginActivity extends Activity {
             runOnUiThread(() -> {
                 if (attempt != load.attempt || isFinishing() || isDestroyed()) return;
                 checking = false;
-                if (success) { setResult(RESULT_OK); finish(); }
+                if (success) { CookieManager.getInstance().flush(); setResult(RESULT_OK); finish(); }
                 else if (verifyAgain) { verifyAgain = false; verify(true); }
                 else if (portalDocument() || explicit) {
                     status(note);

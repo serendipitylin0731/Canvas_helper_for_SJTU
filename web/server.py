@@ -582,6 +582,7 @@ class Handler(BaseHTTPRequestHandler):
                 "academicSession",
                 "resumeAcademic",
                 "scores",
+                "academicCourses",
                 "lessons",
             ) and (app.desktop_academic or app.local_window):
                 if op in ("campusConnect","campusEvents") and not session.school.connected:

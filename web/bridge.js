@@ -131,10 +131,10 @@
     const terms=Object.create(null);
     for(const [key,entry] of Object.entries(raw.terms)){
       if(!/^\d{4}-(?:3|12|16)$/.test(key)||!Array.isArray(entry.lessons))throw Error('课表格式错误');
-      terms[key]={start:/^\d{4}-\d{2}-\d{2}$/.test(entry.start)?entry.start:'',lessons:entry.lessons.map(row=>pick(row,['kcmc','kch','jxbmc','xqj','jcs','jc','zcd','cdmc','xm','xqmc']))};
+      terms[key]={start:/^\d{4}-\d{2}-\d{2}$/.test(entry.start)?entry.start:'',lessons:entry.lessons.map(row=>pick(row,['kcmc','kch','xf','jxb_id','jxbmc','xqj','jcs','jc','zcd','cdmc','xm','xqmc']))};
     }
     if(!Object.keys(terms).length)throw Error('导出文件缺少课表');
-    return {terms,grades:raw.grades.map(row=>pick(row,['kcmc','cj','xf','jd','xnm','xqm','xnmmc','xqmmc','kch']))};
+    return {terms,courses:Array.isArray(raw.courses)?raw.courses.map(row=>pick(row,['kcmc','xf','xnm','xqm','kch','jxb_id'])):undefined,grades:raw.grades.map(row=>pick(row,['kcmc','cj','xf','jd','xnm','xqm','xnmmc','xqmmc','kch','jxb_id']))};
   }
   async function academicLogin() {
     const exporter=await fetch('/web/school-export.js').then(r=>{if(!r.ok)throw Error('未能读取教务导出工具');return r.text();});
@@ -276,7 +276,7 @@
     }
     if(op==='academicImportOnly')return !isDesktop && authMode!=='localWindow' && !(await window.SchoolConnector?.available());
     if(op==='academicSnapshot')return snapshot();
-    if(['academicLogin','academicSession','resumeAcademic','scores','lessons'].includes(op)){
+    if(['academicLogin','academicSession','resumeAcademic','scores','lessons','academicCourses'].includes(op)){
       if(isDesktop || authMode==='localWindow')return rpc(op,args);
       if(await window.SchoolConnector?.available()){
         if(op==='resumeAcademic'&&browserOwner)await window.SchoolConnector.academicAfterSSO(account);
@@ -285,7 +285,7 @@
     }
     if(op==='academicLogin')return academicLogin();
     if(op==='academicSession')return false; // A manual sync always offers a fresh export.
-    if(op==='resumeAcademic'||op==='scores'||op==='lessons'){
+    if(op==='resumeAcademic'||op==='scores'||op==='lessons'||op==='academicCourses'){
       if(args.live)throw Error('当前未连接教务网，请同步教务或导入新的教务文件');
       const data=snapshot();
       if(op==='resumeAcademic'){
@@ -296,6 +296,9 @@
       }
       if(!data)throw Error('请先导入教务数据');
       if(op==='scores')return data.grades;
+      if(op==='academicCourses')return data.courses??Object.entries(data.terms).flatMap(([key,term])=>{
+        const [xnm,xqm]=key.split('-');return term.lessons.map(lesson=>({...lesson,xnm,xqm}));
+      });
       const result=data.terms[args.year+'-'+args.part];if(!result)throw Error('导出文件未包含该学期');return result;
     }
     if(op==='ready'){const launch=new URL(location.href);const route=launch.searchParams.get('assignment');if(/^assignment\/\d+\/\d+$/.test(route||'')){launch.searchParams.delete('assignment');history.replaceState(null,'',launch);window.incoming?.(route,'');}return true;}

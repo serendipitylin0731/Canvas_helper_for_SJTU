@@ -13,8 +13,10 @@ from web import school
 SITE = "https://i.sjtu.edu.cn"
 GRADE = "/cjcx/cjcx_cxDgXscj.html?doType=query&gnmkdm=N305005"
 LESSON = "/kbcx/xskbcx_cxXsKb.html?gnmkdm=N2151"
-GRADE_KEYS = "kcmc cj xf jd xnm xqm xnmmc xqmmc kch".split()
-LESSON_KEYS = "kcmc kch jxbmc xqj jcs jc zcd cdmc xm xqmc".split()
+ROSTER = "/xkcx/xkmdcx_cxXkmdcxIndex.html?doType=query&gnmkdm=N255010"
+COURSE_KEYS = "kcmc xf xnm xqm kch jxb_id".split()
+GRADE_KEYS = "kcmc cj xf jd xnm xqm xnmmc xqmmc kch jxb_id".split()
+LESSON_KEYS = "kcmc kch xf jxb_id jxbmc xqj jcs jc zcd cdmc xm xqmc".split()
 
 
 def term():
@@ -33,12 +35,12 @@ def select(rows, keys):
     ]
 
 
-def query(cookie, grade, values, *, timeout=35):
+def query(cookie, grade, values, *, timeout=35, roster=False):
     if not cookie:
         raise ServiceError(401, "请登录教学信息服务网。")
     with school.call_http(
         school.opener(),
-        SITE + (GRADE if grade else LESSON),
+        SITE + (ROSTER if roster else GRADE if grade else LESSON),
         method="POST",
         body=urlencode(values).encode(),
         timeout=timeout,
@@ -83,30 +85,21 @@ def lessons(cookie, year, part):
     }
 
 
-def grades(cookie):
+def grades(cookie, *, student=None):
     rows = []
-    for p in range(1, 201):
-        obj = query(
-            cookie,
-            True,
-            {
-                "xnm": "",
-                "xqm": "",
-                "_search": "false",
-                "queryModel.showCount": 100,
-                "queryModel.currentPage": p,
-                "queryModel.sortName": "",
-                "queryModel.sortOrder": "asc",
-            },
-        )
-        rows.extend(select(obj["items"], GRADE_KEYS))
-        if (
-            p >= int(obj["totalPage"])
-            if obj.get("totalPage") is not None
-            else len(obj["items"]) < 100
-        ):
+    for page in range(1, 201):
+        params = {"xnm":"", "xqm":"", "_search":"false", "queryModel.showCount":100,
+                  "queryModel.currentPage":page, "queryModel.sortName":"", "queryModel.sortOrder":"asc"}
+        if student is None:
+            obj = query(cookie, True, params)
+        else:
+            obj = query(cookie, True, {**params, "xh":student}, roster=True)
+            if any(str(row.get("xh") or row.get("XH") or "").strip() != student for row in obj["items"]):
+                raise ServiceError(409, "选课名单与当前教务学号不同，请重新登录。")
+        rows.extend(select(obj["items"], GRADE_KEYS if student is None else COURSE_KEYS))
+        if (page >= int(obj["totalPage"]) if obj.get("totalPage") is not None else len(obj["items"]) < 100):
             return rows
-    raise ServiceError(502, "教务成绩分页未结束，请稍后重试。")
+    raise ServiceError(502, "教务列表分页未结束，请稍后重试。")
 
 
 CAMPUS="https://calendar.sjtu.edu.cn"
@@ -262,6 +255,15 @@ class Academic:
                 return result
             except (ServiceError, school.SchoolError):
                 return False if op == "academicSession" else None
+        if op == "academicCourses":
+            year, part = term()
+            record = query(cookie, False, {"xnm":year, "xqm":part, "kzlx":"ck"})
+            verify_student(record, self.expected_students)
+            info = record.get("xsxx") or {}
+            student = str(info.get("xh") or info.get("XH") or "").strip()
+            if not student:
+                raise ServiceError(409, "教务未返回当前学号，无法读取个人选课名单。")
+            return grades(cookie, student=student)
         if op == "lessons":
             return lessons(cookie, args.get("year"), args.get("part"))
         return grades(cookie)

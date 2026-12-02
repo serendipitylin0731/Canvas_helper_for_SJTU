@@ -3,8 +3,8 @@
   if (location.origin !== 'https://i.sjtu.edu.cn' || window !== window.top) return;
   const SCORE = '/cjcx/cjcx_cxDgXscj.html?doType=query&gnmkdm=N305005';
   const LESSON = '/kbcx/xskbcx_cxXsKb.html?gnmkdm=N2151';
-  const gradeFields = 'kcmc cj xf jd xnm xqm xnmmc xqmmc kch'.split(' ');
-  const lessonFields = 'kcmc kch jxbmc xqj jcs jc zcd cdmc xm xqmc'.split(' ');
+  const gradeFields = 'kcmc cj xf jd xnm xqm xnmmc xqmmc kch jxb_id'.split(' ');
+  const lessonFields = 'kcmc kch xf jxb_id jxbmc xqj jcs jc zcd cdmc xm xqmc'.split(' ');
   class LoginRequired extends Error {}
   class DifferentStudent extends Error {}
   async function post(path, data, field) {
@@ -36,8 +36,9 @@
       'queryModel.sortName':'','queryModel.sortOrder':'asc'},'items');
   }
   function pick(row, keys) {
-    return Object.fromEntries(keys.filter(k => ['string','number'].includes(typeof row?.[k]))
-      .map(k => [k,String(row[k]).slice(0,1000)]));
+    const result={};
+    for(const key of keys)if(['string','number'].includes(typeof row?.[key]))result[key]=String(row[key]).slice(0,1000);
+    return result;
   }
   function student(info) {
     // Official teaching responses identify students by 学号. Names alone are ambiguous.
@@ -55,31 +56,32 @@
   function lessons(data) {
     return {lessons:data.kbList.map(x=>pick(x,lessonFields)),start:String(data.xqksrq||data.xsxx?.xqksrq||'').slice(0,10)};
   }
-  async function grades(id) {
+  async function grades(id,roster=false) {
     const rows = [];
     for (let page=1; page<=200; page++) {
-      const data=await gradePage(page);
-      if (data.items.some(x=>student(x) && student(x)!==id)) throw new DifferentStudent();
-      rows.push(...data.items.map(x=>pick(x,gradeFields)));
+      const data=roster?await post('/xkcx/xkmdcx_cxXkmdcxIndex.html?doType=query&gnmkdm=N255010',
+        {xnm:'',xqm:'',xh:id,'queryModel.currentPage':page,'queryModel.showCount':100},'items'):await gradePage(page);
+      if (data.items.some(x=>(roster||student(x)) && student(x)!==id)) throw new DifferentStudent();
+      rows.push(...data.items.map(x=>pick(x,roster?['kcmc','kch','jxb_id','xf','xqm','xnm']:gradeFields)));
       if (data.totalPage != null && Number.isFinite(Number(data.totalPage)) ?
           page >= Number(data.totalPage) : data.items.length<100) return rows;
     }
     throw Error('教务成绩分页异常');
   }
   async function read(kind,args,fingerprint) {
-    if (!['academicSession','resumeAcademic','scores','lessons'].includes(kind)) throw Error('未知教务操作');
+    if (!['academicSession','resumeAcademic','scores','lessons','academicCourses'].includes(kind)) throw Error('未知教务操作');
     const current=term(), timetableData=await timetable(kind==='lessons' ? args : current);
     const who=await identity(timetableData);
     if (who.fingerprint !== fingerprint) throw new DifferentStudent();
     if (kind==='academicSession') return true;
     if (kind==='lessons') return lessons(timetableData);
     let rows;
-    if (kind==='scores') rows=await grades(who.id);
+    if (kind==='scores'||kind==='academicCourses') rows=await grades(who.id,kind==='academicCourses');
     else {
       try {rows=await grades(who.id);} catch (err) {if (err instanceof LoginRequired || err instanceof DifferentStudent) throw err;}
     }
     if ((await identity()).fingerprint !== fingerprint) throw new DifferentStudent();
-    if (kind==='scores') return rows;
+    if (kind==='scores'||kind==='academicCourses') return rows;
     return {...current,term:lessons(timetableData),...(rows ? {grades:rows} : {})};
   }
   const call=async data=>{

@@ -5,7 +5,7 @@
   if (!origins.includes(here) || window !== window.top ||
       !['/','/index.html'].includes(location.pathname)) return;
   const channel = 'sjtu-canvas-helper-teaching-v1';
-  const operations = new Set(['probe','probeSSO','canvasBegin','canvasPoll','canvasRead','canvasDisconnect','begin','poll','scope','academicSession','resumeAcademic','lessons','scores','disconnect']);
+  const operations = new Set(['probe','probeSSO','canvasBegin','canvasPoll','canvasRead','canvasDisconnect','begin','poll','scope','academicSession','resumeAcademic','lessons','scores','academicCourses','disconnect']);
   window.addEventListener('message', async event => {
     const m = event.data;
     if (event.source !== window || event.origin !== here || m?.channel !== channel || m.direction !== 'request' ||

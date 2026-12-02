@@ -111,14 +111,17 @@
     }
     throw Error('Canvas 分页异常');
   }
-  async function grades() {
+  async function grades(roster=false) {
     const rows=[];
     for (let page=1;page<=200;page++) {
       const form=new URLSearchParams({xnm:'',xqm:'',_search:'false','queryModel.showCount':100,
         'queryModel.currentPage':page,'queryModel.sortName':'','queryModel.sortOrder':'asc'});
-      const {data}=await request('academic',teaching+'/cjcx/cjcx_cxDgXscj.html?doType=query&gnmkdm=N305005',form);
+      if(roster)form.set('xh',student);
+      const path=roster?'/xkcx/xkmdcx_cxXkmdcxIndex.html?doType=query&gnmkdm=N255010':'/cjcx/cjcx_cxDgXscj.html?doType=query&gnmkdm=N305005';
+      const {data}=await request('academic',teaching+path,form);
       if (!Array.isArray(data?.items)) throw failure('academic','invalid');
-      rows.push(...data.items);
+      if(roster && data.items.some(row=>String(row.xh||row.XH||'').trim()!==student))throw failure('academic','mismatch');
+      rows.push(...(roster?data.items.map(({xnm,xqm,kcmc,kch,xf,jxb_id})=>({xnm,xqm,kcmc,kch,xf,jxb_id})):data.items));
       if (data.totalPage!=null?page>=Number(data.totalPage):data.items.length<100) return rows;
     }
     throw Error('教务成绩分页异常');
@@ -154,16 +157,16 @@
     if (op==='academicSnapshot') return null;
     if (op==='academicSession') return state().academicStatus==='ready';
     if (op==='academicLogin') throw failure('academic',state().academicStatus==='ready'?'login':state().academicStatus);
-    if (['lessons','scores','resumeAcademic'].includes(op)) {
+    if (['lessons','scores','academicCourses','resumeAcademic'].includes(op)) {
       if (state().academicStatus!=='ready') throw failure('academic',state().academicStatus);
       if (op==='lessons') return verifiedTerm(args.year,args.part);
       const {year,part}=termNow(), term=await verifiedTerm(year,part);
       let scores;
-      try { scores=await grades(); }
-      catch (error) { if (op==='scores') throw error; }
+      try { scores=await grades(op==='academicCourses'); }
+      catch (error) { if (op!=='resumeAcademic') throw error; }
       await verifiedTerm(year,part);
       if (generation!==epoch||owner!==state().user) throw failure('academic','mismatch');
-      return op==='scores'?scores:{year,part,term,grades:scores};
+      return op!=='resumeAcademic'?scores:{year,part,term,grades:scores};
     }
     if (op==='campusEvents'||op==='campusConnect') {
       if (!owner||!/^\d{4}-\d\d-\d\d$/.test(args.start)) throw Error('日程请求无效');

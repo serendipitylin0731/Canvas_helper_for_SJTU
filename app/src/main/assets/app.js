@@ -545,7 +545,7 @@ async function forgetAccount(){
   const user=state.user;resetAcademic();await call('logout');
   rememberSignOut(true);
   if(user)assistant?.clearUser(user);
-  for(const k of ['terms','anchors','scheduleAt','officialGrades','gradesAt','syncErrors','campusWeeks','campusLinked','personalEvents'])localStorage.removeItem('u'+user+k);
+  for(const k of ['terms','anchors','scheduleAt','officialGrades','gradeCourses','gradesAt','syncErrors','campusWeeks','campusLinked','personalEvents'])localStorage.removeItem('u'+user+k);
   cache.clear();courses=[];sharedFiles=[];loginError='';apply({...await call('state'),connected:false,user:''});root('home');
 }
 const courseQuery='include[]=term&include[]=teachers&include[]=total_scores';
@@ -684,8 +684,10 @@ function home(){
   if(state.platform==='android'){
     const shortcuts=el('div','campus-shortcuts');
     shortcuts.setAttribute('role','group');shortcuts.setAttribute('aria-label','校园快捷入口');
-    for(const [label,symbol,action] of [['思源码','campusCode',openCampusCode],['扫一扫','scanCode',scanPicture]]){
-      const shortcut=button('',action,'campus-shortcut');
+    for(const [label,symbol,action] of [['思源码','campusCode','unicode'],['扫一扫','scanCode','scan']]){
+      const shortcut=button('',async()=>{
+        if(!await call('campusShortcut',{action}))toast('已打开交我办，请点「'+label+'」');
+      },'campus-shortcut');
       shortcut.append(icon(symbol),el('span','',label));shortcuts.append(shortcut);
     }
     main.append(shortcuts);
@@ -1098,14 +1100,6 @@ function timeline(host,date,week,events,selectDay){
   }
   view.append(grid);host.append(view);
 }
-async function openCampusCode(){
-  if(!await call('campusShortcut',{action:'unicode'}))toast('已打开交我办，请点「思源码」');
-}
-async function scanPicture(){
-  try{await call('campusShortcut',{action:'scan'});}
-  catch(error){toast(error.message||'暂时无法打开扫一扫');}
-}
-
 function calendarControls(host,date){
   const tools=el('div','agenda-tools');host.append(tools);
   if(!state.connected && !(state.browserDirect && state.user))return;
@@ -1508,50 +1502,69 @@ function anchorPage(){
     paint();return before!==zone.viewSignature;
   });
 }
-function workspaceGrades(host,rows){
+function semesterTable(host,courses){
   const box=el('div','box workspace-grades'),table=el('table');
   const header=el('tr'),head=el('thead'),body=el('tbody');
-  for(const label of ['课程','学分','成绩']){
+  for(const label of ['课程','学分','成绩','绩点']){
     const cell=el('th','',label);cell.scope='col';header.append(cell);
   }
   head.append(header);
-  for(const g of rows){
-    const row=el('tr'),title=el('th','',g.kcmc);title.scope='row';
-    row.append(title,el('td','',g.xf??'—'),scoreElement('td',g.cj??'未公布',100));body.append(row);
+  for(const course of courses){
+    const row=el('tr'),title=el('th','',course.name);title.scope='row';
+    row.append(title,el('td','',course.credits??'-'),scoreElement('td',course.grade??'未评分',100),el('td','',course.points??'-'));
+    body.append(row);
   }
   table.append(head,body);box.append(table);host.append(box);
 }
 function grades(){
   heading(main,'教务成绩','全部学期');
   const zone=el('div');main.append(zone);
+  let reading=0,notice='';
   const paint=()=>updateSection(zone,host=>{
-    const rows=stored('officialGrades',[]);
     if(state.browserDirect&&state.academicStatus!=='ready')return;
-    if(!stored('gradesAt',''))empty(host,'点击「刷新」，查看各学期的教务成绩。');
-    else{
-      const note=el('p','half-note','上次同步 · '+exact(stored('gradesAt','')));note.dataset.syncTime='';
-      host.append(note);
-      if(!rows.length)empty(host,'教务网尚未公布成绩。');
-      for(const [key,list] of groups(rows,x=>x.xnm+'-'+x.xqm)){
-        list.sort((a,b)=>M.compareNames(a.kcmc||'',b.kcmc||''));
-        section(host,/^\d{4}-(3|12|16)$/.test(key)?M.termName(key):[list[0].xnmmc,list[0].xqmmc].filter(Boolean).join(' ')||'其他学期',list.length);
-        if(webWorkspace)workspaceGrades(host,list);
-        else{
-          const box=el('div','box');host.append(box);
-          list.forEach(g=>gradeRow(box,g.kcmc,g.xf!=null?'学分 '+g.xf:'',g.cj??'未公布',100));
-        }
-      }
+    const roster=stored('gradeCourses',null)??Object.entries(stored('terms',{})).flatMap(([key,term])=>{
+      const [xnm,xqm]=key.split('-');return (term.lessons||[]).map(row=>({...row,xnm,xqm}));
+    });
+    const terms=M.semesterGrades(stored('officialGrades',[]),roster),at=stored('gradesAt','');
+    if(at){
+      const note=el('p','half-note','上次同步 · '+exact(at));note.dataset.syncTime='';host.append(note);
+    }
+    if(notice)host.append(el('p','half-note',notice));
+    if(!terms.length)empty(host,at?'暂无教务课程或成绩记录。':'点击「刷新」，读取各学期的选课和成绩。');
+    for(const term of terms){
+      section(host,term.label,term.courses.length);
+      const summary=el('div','semester-summary');
+      summary.append(el('strong','','修读总学分 '+(term.credits??'-')),el('strong','','GPA '+term.gpa));
+      if(term.unknown)summary.append(el('small','',term.unknown+' 门学分待公布'));
+      host.append(summary);semesterTable(host,term.courses);
     }
   });
-  academicViews.push(paint);paint();
-  schoolReader(async(active,live)=>{
-    const rows=await call('scores',{live});
-    if(!active())return false;
-    if(!Array.isArray(rows))throw Error('成绩数据不完整');
-    gradeRevision++;academicActive=true;
-    save('officialGrades',rows);save('gradesAt',new Date().toISOString());
-    return paint();
-  },'grades');
+  async function read(active,live){
+    const attempt=++reading;
+    const results=await Promise.allSettled(['scores','academicCourses'].map(op=>call(op,{live})));
+    if(!active()||attempt!==reading)return false;
+    notice='';let failure;
+    for(const [i,result] of results.entries()){
+      if(result.status==='fulfilled'&&Array.isArray(result.value)){
+        save(i?'gradeCourses':'officialGrades',result.value);
+        if(!i){gradeRevision++;save('gradesAt',new Date().toISOString());}
+        academicActive=true;
+      }else{
+        const error=result.reason||Error('教务列表格式异常');
+        // Keep the other source and any previously downloaded rows during partial failures.
+        if(!failure||schoolLoginRequired(error))failure=error;
+        notice+=(i?'选课名单':'成绩')+'暂未更新。';
+      }
+    }
+    const changed=paint();
+    if(failure)throw failure;
+    return changed;
+  }
+  academicViews.push(paint);paint();schoolReader(read,'grades');
+  const ticket=version,user=state.user,active=()=>ticket===version&&state.user===user;
+  if(state.connected||state.academicStatus==='ready'){
+    read(active,false).catch(()=>{});
+  }
 }
 function courseScores(r){
   loading(main,async store=>{

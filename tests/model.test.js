@@ -199,3 +199,20 @@ test('grade colors use the actual denominator, with inclusive 60 and 75 percent 
     ['74.9%',null,'score-warning'],['75％',null,''],['0/0',null,''],['5',null,''],['A',100,''],['已免交',100,'']])
     assert.equal(M.scoreTone(score,total),expected,String(score));
 });
+
+test('semester credits include enrollments while GPA uses only published, credit-weighted points',()=>{
+  const row=(code,credits,extra={})=>({kcmc:'课程 '+code,kch:code,xf:credits,xnm:'2026',xqm:'3',...extra});
+  const a=row('A',2,{jxb_id:'s1'}),b=row('B',1),c=row('C',2.5),d=row('D',1),e=row('E',1);
+  const roster=[a,a,b,c,d,e,row('A',2,{xqm:12}),row('E',1,{xnm:2025})];
+  const scores=[{...a,cj:96,jd:'4.3'},{...b,cj:52,jd:0},{...d,cj:'P',jd:'4'}, {...e,cj:77}];
+  const terms=M.semesterGrades(scores,roster);
+  assert.deepEqual(terms.map(t=>t.key),['2026-12','2026-3','2025-3']);
+  assert.equal(terms[0].gpa,'-');
+  const t=terms[1];assert.equal(t.courses.length,5);
+  assert.equal(t.gpa,'2.87');assert.equal(t.credits,7.5);
+  assert.equal(t.courses.find(x=>x.code==='B').points,0);
+  assert.equal(t.courses.find(x=>x.code==='C').grade,null);
+  assert.equal(t.courses.find(x=>x.code==='D').points,null);
+  assert.equal(t.courses.find(x=>x.code==='E').points,null);
+  assert.equal(M.semesterGrades([...scores,{...c,cj:89,jd:3.7}],roster)[1].gpa,'3.25');
+});

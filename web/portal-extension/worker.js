@@ -92,7 +92,7 @@ async function handle(message, sender) {
     if (current?.owner === owner && current.origin === source.origin) await store.remove(key(tab));
     return true;
   });
-  if (!['resumeAcademic','academicSession','lessons','scores'].includes(op)) throw Error('未知操作');
+  if (!['resumeAcademic','academicSession','lessons','scores','academicCourses'].includes(op)) throw Error('未知操作');
   const optional = op === 'resumeAcademic' || op === 'academicSession';
   if (!bound || record.status !== 'linked') {
     if (optional) return op === 'academicSession' ? false : null;

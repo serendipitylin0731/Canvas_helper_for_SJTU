@@ -86,6 +86,36 @@ class ModelTests(unittest.TestCase):
             )
             self.assertEqual(grades("fixture"), [{"kcmc": "课程", "cj": 90}] * 2)
 
+    def test_personal_enrollments_query_keeps_only_current_student_course_fields(self):
+        from desktop.academic import Academic
+
+        class Store:
+            def read(self, name):
+                return "fixture"
+
+        seen = []
+        def query(cookie, grade, values, *, roster=False):
+            if not grade:
+                return {"xsxx": {"XH": "12345678", "XH_ID": "internal"}, "kbList": []}
+            self.assertTrue(roster)
+            self.assertEqual(values["xh"], "12345678")
+            page = values["queryModel.currentPage"]
+            seen.append(page)
+            return {"items": [{"xh":"12345678","kcmc":str(page),"xf":"2.5","xnm":2026,
+                               "xqm":3,"jxb_id":"s"+str(page),"other":"private"}], "totalPage": 2}
+
+        service = Academic(Store())
+        with patch("desktop.academic.query", query):
+            rows = service.handle("academicCourses", {})
+        self.assertEqual(seen, [1, 2])
+        self.assertEqual([row["xf"] for row in rows], ["2.5", "2.5"])
+        self.assertFalse(any("xh" in row or "other" in row for row in rows))
+        with patch("desktop.academic.query", side_effect=[
+            {"xsxx": {"XH": "12345678"}, "kbList": []},
+            {"items": [{"xh":"someone-else"}]}]):
+            with self.assertRaises(ServiceError):
+                service.handle("academicCourses", {})
+
 
 class ServerTests(unittest.TestCase):
     def setUp(self):

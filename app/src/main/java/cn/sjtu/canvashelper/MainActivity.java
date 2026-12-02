@@ -31,6 +31,7 @@ public final class MainActivity extends Activity {
     private volatile boolean verified;
     private CanvasSignIn signIn;
     private Academic academic;
+    private AcademicBrowser academicBrowser;
     private CampusCalendarSession campusSession;
     private volatile boolean signingOut;
     private boolean visible;
@@ -46,7 +47,8 @@ public final class MainActivity extends Activity {
         Screen.theme(this);
         super.onCreate(saved);
         frame=new FrameLayout(this);
-        academic=new Academic(this);
+        academicBrowser=new AcademicBrowser(frame,null);
+        academic=new Academic(this,academicBrowser);
         campusSession=new CampusCalendarSession(frame);
         setContentView(frame);
         if(Vault.prefs(this).contains("secret"))Vault.prefs(this).edit().remove("secret").remove("iv").apply();
@@ -55,7 +57,7 @@ public final class MainActivity extends Activity {
         ReminderJob.schedule(this);
     }
     private void initWeb(){
-        verified=false;campusSession.cancel();
+        verified=false;campusSession.cancel();academicBrowser.close();
         if(signIn!=null){signIn.close();signIn=null;}
         web=new WebView(this);
         PhotoPicker.install(this,web);
@@ -202,16 +204,11 @@ public final class MainActivity extends Activity {
                     case "state": result=state();break;
                     case "campusShortcut":{
                         String action=a.getString("action");
-                        if("scan".equals(action)){
-                            startActivity(new Intent(MainActivity.this,QrScanActivity.class));
-                            result=true;
-                            break;
-                        }
-                        if(!"unicode".equals(action))throw new IOException("未知的校园功能");
+                        if(!"unicode".equals(action) && !"scan".equals(action))throw new IOException("未知的校园功能");
                         final String pkg="edu.sjtu.infoplus.taskcenter";
                         Intent link=new Intent(Intent.ACTION_VIEW,Uri.parse("taskcenter://edu.sjtu.push/"+action)).setPackage(pkg);
                         try{startActivity(link);result=true;}
-                        catch(ActivityNotFoundException unavailable){
+                        catch(ActivityNotFoundException | SecurityException unavailable){
                             Intent launcher=getPackageManager().getLaunchIntentForPackage(pkg);
                             if(launcher==null)throw new IOException("请先安装交我办");
                             startActivity(launcher);result=false;
@@ -296,7 +293,7 @@ public final class MainActivity extends Activity {
                         if(previews!=null)for(File file:previews)file.delete();
                         runOnUiThread(()->{
                             if(signIn!=null){signIn.close();signIn=null;}
-                            campusSession.cancel();web.clearCache(true);
+                            campusSession.cancel();academicBrowser.close();web.clearCache(true);
                             WebStorage.getInstance().deleteAllData();
                             CookieManager.getInstance().removeAllCookies(ok->{CookieManager.getInstance().flush();signingOut=false;reply(call,true,null);});
                         });
@@ -358,7 +355,7 @@ public final class MainActivity extends Activity {
                         runOnUiThread(()->{
                             if(owner!=web || isDestroyed())return;
                             if(academicCall!=-1){reply(call,null,new IOException("教务登录已打开"));return;}
-                            academicEpoch.incrementAndGet();
+                            academicEpoch.incrementAndGet();academicBrowser.close();
                             manualAcademicOwner=Vault.prefs(MainActivity.this).getString("user","");
                             academicCall=call;
                             startActivityForResult(new Intent(MainActivity.this,AcademicLoginActivity.class).putExtra("kind",kind),32);
@@ -396,12 +393,16 @@ public final class MainActivity extends Activity {
                             && academic.hasSession(a.optString("kind","schedule"),p.getString("canvasStudent",""));break;
                     }
                     case "scores":
+                    case "academicCourses":
                     case "lessons":{
                         var p=Vault.prefs(MainActivity.this);
                         if (p.getBoolean("academicNeedsLink",false) || p.getBoolean("academicNeedsSSO",false))
                             throw new IOException("请先连接当前账号的教务会话");
                         String student=p.getString("canvasStudent","");
-                        result=op.equals("scores")?academic.grades(student):academic.lessons(a.getInt("year"),a.getInt("part"),student);break;
+                        if(op.equals("scores"))result=academic.grades(student);
+                        else if(op.equals("academicCourses"))result=academic.courses(student);
+                        else result=academic.lessons(a.getInt("year"),a.getInt("part"),student);
+                        break;
                     }
                     case "files":result=files();break;
                     case "removeFile":picked.remove(Uri.parse(a.getString("key")));result=files();break;
@@ -469,5 +470,5 @@ public final class MainActivity extends Activity {
     @Override protected void onResume(){super.onResume();visible=true;pageVisibility();}
     @Override protected void onPause(){visible=false;pageVisibility();super.onPause();}
     @Override public void onBackPressed(){if(signIn!=null && signIn.back())return;if(web==null){finish();return;}web.evaluateJavascript("window.back && window.back()",r->{if(!"true".equals(r))finish();});}
-    @Override protected void onDestroy(){ready=false;campusSession.cancel();if(signIn!=null){signIn.close();signIn=null;}if(web!=null){web.removeJavascriptInterface("Device");web.destroy();web=null;}io.shutdown();super.onDestroy();}
+    @Override protected void onDestroy(){ready=false;academicBrowser.close();campusSession.cancel();if(signIn!=null){signIn.close();signIn=null;}if(web!=null){web.removeJavascriptInterface("Device");web.destroy();web=null;}io.shutdown();super.onDestroy();}
 }

@@ -261,6 +261,46 @@ const Model = (() => {
     if(points==null)return grade||(submission.workflow_state==='graded'?'成绩待公布':'未评分');
     return number(assignment.points_possible)?Number(points)+'/'+Number(assignment.points_possible):String(Number(points));
   }
+  // A course can appear in both the student's enrollment list and the published transcript.
+  function semesterGrades(grades,enrollments){
+    const terms=new Map(),text=value=>String(value??'').trim();
+    const numeric=value=>/^\d+(?:\.\d+)?$/.test(text(value))?Number(value):null;
+    function add(row,official){
+      const key=text(row.xnm)+'-'+text(row.xqm),name=text(row.kcmc);
+      if(!name)return;
+      if(!terms.has(key))terms.set(key,{key,label:/^\d{4}-(3|12|16)$/.test(key)?termName(key):
+        [row.xnmmc,row.xqmmc].filter(Boolean).join(' ')||'其他学期',courses:[]});
+      const list=terms.get(key).courses,section=text(row.jxb_id),code=text(row.kch);
+      let course=section && list.find(c=>c.section===section);
+      if(!course){
+        const matches=list.filter(c=>!(section&&c.section)&&
+          (code&&c.code?code===c.code:c.name===name));
+        if(matches.length===1)course=matches[0];
+      }
+      if(!course){course={name,code,section,credits:null,grade:null,points:null};list.push(course);}
+      course.code=code||course.code;course.section=section||course.section;
+      const credits=numeric(row.xf);if(credits!==null)course.credits=credits;
+      const grade=text(row.cj);
+      if(official && grade && !/^(?:[-—]+|未(?:公布|出分|评分|录入|评定)|待(?:评定|公布|录入))$/.test(grade)){
+        course.name=name;course.grade=grade;
+        course.points=/^(?:p(?:ass)?(?:\s*[（(](?:通过|合格)[）)])?|合格|通过|免修)$/i.test(grade)?null:numeric(row.jd);
+      }
+    }
+    for(const row of enrollments)add(row,false);
+    for(const row of grades)add(row,true);
+    for(const term of terms.values()){
+      let credits=0,weighted=0,weight=0,unknown=0;
+      for(const course of term.courses){
+        if(course.credits===null){unknown++;continue;}
+        credits+=course.credits;
+        if(course.points!==null){weighted+=course.points*course.credits;weight+=course.credits;}
+      }
+      term.credits=unknown===term.courses.length?null:Number(credits.toFixed(4));
+      term.unknown=unknown;term.gpa=weight?(weighted/weight).toFixed(2):'-';
+      term.courses.sort((a,b)=>compareNames(a.name,b.name)||compareNames(a.code,b.code));
+    }
+    return [...terms.values()].sort((a,b)=>compareNames(b.key,a.key));
+  }
   function scoreTone(value,total){
     const match=String(value??'').trim().match(/^(-?\d+(?:\.\d+)?)\s*(?:\/\s*(\d+(?:\.\d+)?)|([%％]))?$/);
     if(!match)return '';
@@ -289,6 +329,6 @@ const Model = (() => {
       title:row.assignment.name||row.title||'控制面板事项',due:row.assignment.due_at||row.due_at||row.assignment.lock_at||row.lock_at||null}))
       .sort((a,b)=>(Date.parse(a.due)||Infinity)-(Date.parse(b.due)||Infinity)||compareNames(a.title,b.title));
   }
-  return {dayTimeline,minutes,clockLabel,campusEvents,campusExtras,dateKey,add,monday,weekday,starts,termKey,termName,weeks,due,eventsForWeek,termsForDates,distinct,courseFolder,todoRows,dateFmt,assignmentScore,scoreTone,assignmentListPath,assignmentStatus,submissionStatus,deadline,compareNames,byName};
+  return {semesterGrades,dayTimeline,minutes,clockLabel,campusEvents,campusExtras,dateKey,add,monday,weekday,starts,termKey,termName,weeks,due,eventsForWeek,termsForDates,distinct,courseFolder,todoRows,dateFmt,assignmentScore,scoreTone,assignmentListPath,assignmentStatus,submissionStatus,deadline,compareNames,byName};
 })();
 if(typeof module!=='undefined')module.exports=Model;
