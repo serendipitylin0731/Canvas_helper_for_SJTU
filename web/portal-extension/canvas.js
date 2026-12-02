@@ -6,7 +6,7 @@
   const id = input=>{
     const s=String(input);if(!/^[1-9]\d{0,18}$/.test(s))throw Error('资源编号无效');return s;
   };
-  const operations=/^(?:courses(?:\/\d+\/(?:assignments(?:\/\d+)?|tabs|files|enrollments))?|users\/self\/(?:todo|enrollments)|calendar_events|files\/\d+)$/;
+  const operations=/^(?:courses(?:\/\d+\/(?:assignments(?:\/\d+)?|tabs|files|folders|enrollments))?|folders\/\d+\/files|users\/self\/(?:todo|enrollments)|calendar_events|files\/\d+)$/;
   async function request(address, body, confirmation=false) {
     const u=new URL(address,API);
     if(u.origin!==SITE || u.username || u.password || (!u.pathname.startsWith('/api/v1/') && !(confirmation && /^\/files\/(?:\d+\/)?create_success$/.test(u.pathname))))throw Error('Canvas 接口地址无效');

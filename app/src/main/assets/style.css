@@ -140,3 +140,7 @@ body{isolation:isolate}
 .client-downloads > span { color: var(--quiet); }
 .client-downloads a { padding-block: 5px; color: var(--accent); font-weight: 600; text-underline-offset: .2em; }
 .client-downloads small { font: inherit; }
+.folder-path { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; margin: 14px 0; }
+.folder-path .text-btn { max-width: 100%; }
+.folder-path [aria-current] { font-weight: 650; }
+.folder-path .path-divider { color: var(--quiet); }

@@ -7,6 +7,7 @@ const iconPaths={
   grades:'M5 3h11l3 3v15H5zM8 16v-3m4 3V9m4 7v-5',settings:'M3 7h5m5 0h8M3 17h10m5 0h3M10.5 4.5a2.5 2.5 0 1 0 .01 0zm5 10a2.5 2.5 0 1 0 .01 0z',
   clock:'M12 3a9 9 0 1 0 .01 0zM12 7v5l3 2',next:'m9 5 7 7-7 7',back:'m15 5-7 7 7 7',refresh:'M20 10a8 8 0 1 0-.7 6M20 4v6h-6',
   file:'M5 3h9l5 5v13H5zM14 3v6h5M8 13h8M8 16h6',film:'M3 5h18v14H3zM10 9l5 3-5 3z',pin:'M12 21s7-7 7-12a7 7 0 1 0-14 0c0 5 7 12 7 12zm0-15a3 3 0 1 0 .01 0z',
+  folder:'M3 7V5a1 1 0 0 1 1-1h5l3 3h8a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7Zm0 1h18',
   arrow:'M4 12h15m-6-6 6 6-6 6',external:'M14 4h6v6m0-6-9 9M10 5H5v14h14v-5',upload:'M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5'
 };
 let state={}, stack=[{page:'home'}], seq=0, version=0, incomingRoute='', toastTimer;
@@ -35,7 +36,7 @@ function updateAssistant(r){
   if(!active){assistant?.hide();return;}
   const title=()=>main.querySelector('h1')?.textContent||courseName(course);
   assistant?.setPage({user:state.user,course,courseName:courseName(course),title,
-    id:[r.page,r.a,r.tab].join('/'),
+    id:[r.page,r.a,r.tab,r.tab==='files'?r.folderTrail?.at(-1)?.id:''].join('/'),
     readContext:()=>{
       if(current()!==r)throw Error('资料已切换，请重新选择当前页面。');
       if(main.querySelector('.loading'))throw Error('资料正在读取，请稍后重试。');
@@ -128,6 +129,8 @@ window.back=()=>{
   const dialog=document.querySelector('#confirm');
   if(dialog.open){dialog.close();return true;}
   if(assistant?.close())return true;
+  const r=current();
+  if(r.tab==='files' && r.folderTrail?.length){r.folderTrail=r.folderTrail.slice(0,-1);render();return true;}
   if(stack.length>1){stack.pop();render();return true;}
   if(current().page!=='home'){root('home');return true;}return false;
 };
@@ -177,12 +180,15 @@ async function refreshPage(control){
     toast(failure?(changed?'部分内容已更新 · ':'刷新未完成 · ')+failure.reason.message:changed?'更新完成':'已经是最新版');
   }finally{control.disabled=false;control.removeAttribute('aria-busy');}
 }
-function loading(host,fn){
+function loading(host,fn,pendingHeader){
   const zone=el('div');host.append(zone);
   const ticket=version;let sequence=0;
   async function run(store,refresh=false){
     const attempt=++sequence;
-    if(!refresh)zone.replaceChildren(el('div','loading','正在读取…'));
+    if(!refresh){
+      zone.replaceChildren();pendingHeader?.(zone);
+      zone.append(el('div','loading','正在读取…'));
+    }
     try{
       const paint=await fn(store);
       if(attempt!==sequence||ticket!==version||!zone.isConnected)return false;
@@ -190,7 +196,8 @@ function loading(host,fn){
     }catch(e){
       if(attempt!==sequence||ticket!==version||!zone.isConnected)return false;
       if(!zone.viewSignature){
-        const err=el('div','error');err.append(el('p','',e.message),button('重试',()=>run(cache),'text-btn'));zone.replaceChildren(err);
+        const err=el('div','error');err.append(el('p','',e.message),button('重试',()=>run(cache),'text-btn'));
+        zone.replaceChildren();pendingHeader?.(zone);zone.append(err);
       }
       if(refresh)throw e;
       return false;
@@ -550,6 +557,7 @@ function coursePage(r){
     });return;
   }
   if(tab==='scores'){courseScores(r);return;}
+  if(tab==='files'){courseFiles(r);return;}
   if(tab==='video'){
     loading(main,async store=>{
       const tabs=await api(prefix+'/tabs',true,store);
@@ -578,14 +586,50 @@ function coursePage(r){
   }
   loading(main,async store=>{
     const rows=(await api(prefix+'/files',true,store)).filter(f=>!f.hidden_for_user);
-    const shown=tab==='video'?rows.filter(f=>f['content-type']?.startsWith('video/')||/\.(mp4|m4v|mov|webm|mkv|avi)$/i.test(f.display_name)):rows;
+    const shown=rows.filter(f=>f['content-type']?.startsWith('video/')||/\.(mp4|m4v|mov|webm|mkv|avi)$/i.test(f.display_name));
     return host=>{
-      section(host,tab==='video'?'视频文件':'课程文件',shown.length);
-      if(!shown.length)empty(host,'本课程没有可访问的'+(tab==='video'?'视频文件。':'文件。'));
-      const box=el('div','box');host.append(box);shown.forEach(f=>infoRow(box,f.display_name,[size(f.size),f.locked_for_user?'已锁定':'预览与下载'].filter(Boolean).join(' · '),tab==='video'?'film':'file',()=>openFile(r.c,f.id)).dataset.file=f.id);
+      section(host,'视频文件',shown.length);
+      if(!shown.length){empty(host,'本课程没有可访问的视频文件。');return;}
+      const box=el('div','box');host.append(box);shown.forEach(f=>fileRow(box,r.c,f,'film'));
     };
   });
-
+}
+function fileRow(box,course,file,glyph='file'){
+  const note=[size(file.size),file.locked_for_user?'已锁定':'预览与下载'].filter(Boolean).join(' · ');
+  const row=infoRow(box,file.display_name||file.filename,note,glyph,()=>openFile(course,file.id));
+  row.dataset.file=file.id;row.disabled=!!file.locked_for_user;
+}
+function courseFiles(r){
+  function navigate(trail){r.folderTrail=trail;render();}
+  function breadcrumbs(host,trail){
+    const nav=el('nav','folder-path');nav.setAttribute('aria-label','文件夹路径');
+    const parts=[{name:'课程文件'},...trail];
+    parts.forEach((part,i)=>{
+      if(i){const slash=el('span','path-divider','/');slash.setAttribute('aria-hidden','true');nav.append(slash);}
+      if(i===parts.length-1){
+        const label=el('span','',part.name);label.setAttribute('aria-current','location');nav.append(label);
+      }else{
+        const link=button(part.name,()=>navigate(trail.slice(0,i)),'text-btn');
+        link.dataset.folder=part.id??'root';nav.append(link);
+      }
+    });
+    host.append(nav);
+  }
+  loading(main,async store=>{
+    const folders=await api('courses/'+r.c+'/folders',true,store);
+    const {folder,trail,children}=M.courseFolder(folders,r.folderTrail||[]);
+    const files=folder?(await api('folders/'+folder.id+'/files',true,store)).filter(f=>!f.hidden_for_user):[];
+    return host=>{
+      r.folderTrail=trail;breadcrumbs(host,trail);
+      if(!children.length && !files.length){empty(host,folder?'此文件夹为空。':'本课程没有可访问的文件夹。');return;}
+      const box=el('div','box');host.append(box);
+      for(const child of children){
+        const row=infoRow(box,child.name,child.locked_for_user?'已锁定':'','folder',()=>navigate([...trail,{id:child.id,name:child.name}]));
+        row.dataset.folder=child.id;row.disabled=!!child.locked_for_user;
+      }
+      files.forEach(f=>fileRow(box,r.c,f));
+    };
+  },host=>breadcrumbs(host,r.folderTrail||[]));
 }
 function size(n){return n==null||n<0?'':n<1024?n+' B':n<1048576?(n/1024).toFixed(0)+' KB':(n/1048576).toFixed(1)+' MB';}
 function openFile(c,id){return call('file',{course:Number(c),courseName:courseName(c),id:Number(id)});}

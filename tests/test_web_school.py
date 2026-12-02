@@ -28,8 +28,10 @@ class SchoolBridgeTest(unittest.TestCase):
             self.assertEqual(http.call_count,1)
 
     def test_public_api_paths_are_limited_to_course_views(self):
-        self.assertEqual(school.public_api_path("courses/9/assignments/15?include[]=submission"),"courses/9/assignments/15?include[]=submission")
-        for path in ("courses/../accounts","courses/%2e%2e/accounts","users/self/profile","https://host.invalid/"):
+        for path in ("courses/9/assignments/15?include[]=submission","courses/9/folders","folders/18/files"):
+            self.assertEqual(school.public_api_path(path),path)
+        for path in ("courses/../accounts","courses/%2e%2e/accounts","users/self/profile","https://host.invalid/",
+                     "folders/18","folders/18/files/19","folders/root/files","users/self/folders"):
             with self.assertRaises(school.SchoolError):
                 school.public_api_path(path)
 

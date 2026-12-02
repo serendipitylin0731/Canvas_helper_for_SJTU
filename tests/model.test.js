@@ -84,3 +84,23 @@ test('refresh selects the teaching terms for the displayed dates, including hist
   const terms={'2025-12':{start:'2026-03-02',lessons:[{xqj:1,zcd:'19周',jcs:'1-2'}]}};
   assert.deepEqual(new Set(M.termsForDates('2026-07-06',true,terms,{})),new Set(['2025-12','2025-16']));
 });
+
+test('course file folders use Canvas parent IDs, including after moves and access changes',()=>{
+  const folder=(id,parent_folder_id,name,extra={})=>({id,parent_folder_id,name,...extra});
+  const root=folder(1,null,'course files'),a=folder(2,1,'讲义',{position:2}),b=folder(3,1,'实验',{position:1});
+  const first=folder(4,2,'第一周'),second=folder(5,3,'第一周'),hidden=folder(6,1,'未发布',{hidden_for_user:true});
+  const rows=[second,hidden,root,a,first,b];
+  const locate=(...ids)=>M.courseFolder(rows,ids.map(id=>({id})));
+  assert.deepEqual(locate().children.map(f=>f.id),[3,2]);
+  assert.deepEqual(locate(2).children,[first]);
+  assert.deepEqual(locate('2','4').trail,[{id:2,name:'讲义'},{id:4,name:'第一周'}]);
+  assert.deepEqual(locate(2,4).children,[]);
+  first.parent_folder_id=3;first.name='补充';
+  assert.deepEqual(locate(2,4).trail,[{id:3,name:'实验'},{id:4,name:'补充'}]);
+  b.locked_for_user=true;
+  assert.equal(locate(2,4).folder.id,2);
+  b.locked_for_user=false;rows.splice(rows.indexOf(second),1);
+  assert.equal(locate(3,5).folder.id,3);
+  assert.equal(locate(6).folder.id,1);
+  assert.equal(M.courseFolder([],[]).folder,null);
+});

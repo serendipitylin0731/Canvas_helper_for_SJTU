@@ -142,6 +142,26 @@ const Model = (() => {
     return {lanes,other};
   }
   function distinct(rows){return [...new Map(rows.map(c=>[String(c.id),c])).values()];}
+  function courseFolder(folders,trail){
+    const visible=folders.filter(f=>!f.hidden_for_user);
+    const root=visible.find(f=>f.parent_folder_id==null && !f.locked_for_user);
+    if(!root)return {folder:null,trail:[],children:[]};
+    const byId=new Map(visible.filter(f=>!f.locked_for_user).map(f=>[String(f.id),f]));
+    // Follow Canvas parent IDs again after a refresh: teachers can rename, move or remove a folder.
+    let current=root,path=[];
+    for(const candidate of [...trail].reverse()){
+      const ancestors=[],seen=new Set();
+      let folder=byId.get(String(candidate.id));
+      while(folder && folder!==root && !seen.has(folder)){
+        seen.add(folder);ancestors.push(folder);folder=byId.get(String(folder.parent_folder_id));
+      }
+      if(folder!==root)continue;
+      current=ancestors[0]||root;path=ancestors.reverse();break;
+    }
+    const children=visible.filter(f=>String(f.parent_folder_id)===String(current.id));
+    children.sort((a,b)=>(a.position??Infinity)-(b.position??Infinity));
+    return {folder:current,trail:path.map(f=>({id:f.id,name:f.name})),children};
+  }
   function assignmentScore(assignment){
     const submission=assignment.submission||{};
     if(submission.excused)return '已免交';
@@ -158,6 +178,6 @@ const Model = (() => {
       title:row.assignment?.name||row.title||'控制面板事项',due:row.assignment?.due_at||row.due_at||null}))
       .sort((a,b)=>(Date.parse(a.due)||Infinity)-(Date.parse(b.due)||Infinity));
   }
-  return {dateKey,add,monday,weekday,starts,termKey,termName,weeks,due,eventsForWeek,termsForDates,timetableDay,distinct,todoRows,dateFmt,assignmentScore};
+  return {dateKey,add,monday,weekday,starts,termKey,termName,weeks,due,eventsForWeek,termsForDates,timetableDay,distinct,courseFolder,todoRows,dateFmt,assignmentScore};
 })();
 if(typeof module!=='undefined')module.exports=Model;

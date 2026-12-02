@@ -102,7 +102,7 @@ def public_api_path(path):
     if not isinstance(path, str) or len(path) > 40000 or any(c in path for c in ("#", "\\", "\r", "\n")):
         raise SchoolError("无效的 Canvas 资源")
     raw = url.unquote(path.split("?")[0])
-    if not re.fullmatch(r"(?:courses(?:/\d+/(?:assignments(?:/\d+)?|tabs|files|enrollments))?|users/self/(?:todo|enrollments)|calendar_events|files/\d+)", raw):
+    if not re.fullmatch(r"(?:courses(?:/\d+/(?:assignments(?:/\d+)?|tabs|files|folders|enrollments))?|folders/\d+/files|users/self/(?:todo|enrollments)|calendar_events|files/\d+)", raw):
         raise SchoolError("无效的 Canvas 资源")
     return path
 

@@ -243,7 +243,8 @@ public final class MainActivity extends Activity {
                     }
                     case "api":{
                         String path=a.getString("path");
-                        if(!path.matches("(courses|users/self/(todo|enrollments)|calendar_events|files)([/?].*)?") || path.contains("..") || path.contains("#"))
+                        if(!(path.matches("(courses|users/self/(todo|enrollments)|calendar_events|files)([/?].*)?")
+                                || path.matches("folders/[0-9]+/files")) || path.contains("..") || path.contains("#"))
                             throw new IOException("无效资源");
                         Canvas api=Canvas.account(MainActivity.this);
                         result=a.optBoolean("list")?api.list(path):api.object(path);break;
