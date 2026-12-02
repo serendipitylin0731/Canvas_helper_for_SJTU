@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="canvas-web" content="1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; frame-src 'self' blob:; object-src 'none'; connect-src 'self'; media-src 'self' blob:; font-src 'self' blob: data:; worker-src 'self' blob:; base-uri 'none'; form-action 'none'">
+  <title>Canvas Helper</title>
+  <link rel="icon" href="/web/mark.svg">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/chat.css">
+  <link rel="stylesheet" href="/web/layout.css">
+  <link rel="stylesheet" href="/web/preview.css">
+  <script defer src="/web/portal-connector.js"></script>
+  <script defer src="/web/bridge.js"></script>
+  <script defer src="/web/preview.js"></script>
+  <script defer src="/model.js"></script>
+  <script defer src="/chat.js"></script>
+  <script defer src="/app.js"></script>
+</head>
+<body class="web-workspace" data-view="signin">
+  <aside class="workspace-sidebar" aria-label="工作台">
+    <a class="workspace-brand" href="/">
+      <img src="/web/mark.svg" alt="" width="34" height="34">
+      <span><strong>Canvas Helper</strong><small>上海交通大学</small></span>
+    </a>
+    <nav id="tabs" aria-label="主导航"></nav>
+  </aside>
+  <aside class="workspace-identity">
+    <div class="identity-campus">
+      <img src="/web/mark.svg" alt="" width="48" height="48">
+      <span>上海交通大学</span>
+    </div>
+    <div class="identity-title">
+      <p>课程工作台</p>
+      <strong>Canvas <br>Helper<span>.</span></strong>
+    </div>
+    <ul class="identity-links" aria-label="工作台功能">
+      <li>课程与作业</li>
+      <li>教务课表</li>
+      <li>正式成绩</li>
+    </ul>
+  </aside>
+  <div class="workspace-area">
+    <header id="top"></header>
+    <main id="main" tabindex="-1"></main>
+  </div>
+  <div id="toast" role="status"></div>
+  <dialog id="confirm"><h2></h2><div class="dialog-body"></div><footer></footer></dialog>
+</body>
+</html>

@@ -263,27 +263,11 @@ class Handler(BaseHTTPRequestHandler):
         if not session.authorized and not self.server.oauth.configured:
             self.reply(200, PAIR_PAGE.encode(), "text/html; charset=utf-8")
             return
-        page = (ASSETS / "index.html").read_text(encoding="utf-8")
-        page = page.replace(
-            "img-src 'self' data:", "img-src 'self' data: blob:"
-        ).replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'")
-        page = page.replace("frame-src 'none'", "frame-src 'self' blob:").replace(
-            "object-src 'none'",
-            "object-src 'none'; connect-src 'self'; media-src 'self' blob:; font-src 'self' blob: data:; worker-src 'self' blob:",
-        )
-        page = page.replace("</head>", '<meta name="canvas-web" content="1"></head>')
+        page = (WEB / "index.html").read_text(encoding="utf-8")
         if self.server.desktop_store:
             page = page.replace(
                 "</head>", '<meta name="canvas-desktop" content="1"></head>'
             )
-        page = page.replace(
-            "</head>",
-            '<link rel="icon" href="/web/mark.svg"><link rel="stylesheet" href="/web/layout.css"><link rel="stylesheet" href="/web/preview.css"></head>',
-        )
-        page = page.replace(
-            '<script defer src="model.js">',
-            '<script defer src="/web/portal-connector.js"></script><script defer src="/web/bridge.js"></script><script defer src="/web/preview.js"></script><script defer src="model.js">',
-        )
         self.reply(200, page.encode(), "text/html; charset=utf-8")
 
     def sso_state(self, session, state=None):
@@ -300,6 +284,8 @@ class Handler(BaseHTTPRequestHandler):
             result["ssoPending"] = app.local_window.pending(session)
             if app.local_window.owns(session) and session.school.canvas_cookie:
                 result["authMode"] = "localWindow"
+        elif app.desktop_sso and app.desktop_sso.connecting():
+            result["ssoPending"] = "connecting"
         return result
 
     def sso(self, session, interactive):

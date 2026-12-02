@@ -65,6 +65,8 @@ class LocalWindow:
         with self.guard:
             if not self.attempt or self.attempt[0] is not session or self.binding is not self.attempt[3]:
                 return ""
+            if self.binding.login.connecting():
+                return "connecting"
             return "window" if self.attempt[1] else "checking"
 
     def focus(self, session):

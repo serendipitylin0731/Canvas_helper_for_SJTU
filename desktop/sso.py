@@ -79,10 +79,17 @@ class Login:
         self.guard = threading.Lock()
         self.serial = 0
         self.active_window = None
+        self.finishing = False
+
+    def connecting(self):
+        with self.guard:
+            return self.finishing
 
     def focus(self):
         with self.guard:
             window = self.active_window
+            if self.finishing:
+                return False
         if window:
             window.restore()
             window.show()
@@ -119,6 +126,23 @@ class Login:
         profile = None
         cookie = ""
         teaching_cookie = ""
+        visible = interactive
+        visited_identity = False
+
+        def set_visible(show):
+            nonlocal visible
+            if visible == show:
+                return
+            visible = show
+            with self.guard:
+                if self.active_window is not window:
+                    return
+                self.finishing = not show
+            if show:
+                window.show()
+            else:
+                window.hide()
+
         try:
             if interactive:
                 with self.guard:
@@ -137,6 +161,12 @@ class Login:
                         break
                     raise
                 origin = host(location)
+                path = urlsplit(location or "").path
+                if origin == "jaccount.sjtu.edu.cn":
+                    visited_identity = True
+                    # A fresh school challenge still requires the user's attention.
+                    if interactive and path.rstrip("/") == "/jaccount/jalogin":
+                        set_visible(True)
                 if (
                     origin == "jaccount.sjtu.edu.cn"
                     and not interactive
@@ -145,6 +175,8 @@ class Login:
                     break
                 if origin != target:
                     continue
+                if interactive and visited_identity and not path.startswith("/login"):
+                    set_visible(False)
                 observed = scoped_cookie(window, target)
                 if observed and (observed != previous or now - last_try > 6):
                     previous, last_try = observed, now
@@ -158,6 +190,8 @@ class Login:
                             )
                             school.identifier(item["id"])
                             profile, cookie = item, observed
+                            if interactive:
+                                set_visible(False)
                             target = "i.sjtu.edu.cn"
                             deadline = min(deadline, time.monotonic() + (18 if interactive else 6))
                             previous = None
@@ -182,7 +216,7 @@ class Login:
                     target == "oc.sjtu.edu.cn"
                     and not sent_to_idp
                     and (
-                        urlsplit(location).path.startswith("/login")
+                        path.startswith("/login")
                         or now - started > 1
                     )
                 ):
@@ -194,6 +228,7 @@ class Login:
             with self.guard:
                 if self.active_window is window:
                     self.active_window = None
+                    self.finishing = False
             if not closed.is_set():
                 try:
                     window.destroy()

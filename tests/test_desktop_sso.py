@@ -98,6 +98,7 @@ class Window:
         self.read_origins = []
         self.navigations = []
         self.destroyed = False
+        self.hidden_for_background = False
 
     def advance(self):
         if self.phase == self.browser.cancel_at:
@@ -141,6 +142,12 @@ class Window:
     def destroy(self):
         self.destroyed = True
 
+    def hide(self):
+        self.hidden_for_background = True
+
+    def show(self):
+        self.hidden_for_background = False
+
 
 class DesktopLoginTests(TestCase):
     def setUp(self):
@@ -171,6 +178,10 @@ class DesktopLoginTests(TestCase):
         def teaching(cookie, grade, query, *, timeout):
             self.assertEqual(cookie, "service=portal")
             self.assertFalse(grade)
+            window = self.browser.windows[-1]
+            if not window.hidden:
+                self.assertTrue(window.hidden_for_background)
+                self.assertTrue(self.login.connecting())
             self.browser.checked.append("portal")
             if self.browser.portal_offline:
                 raise ServiceError(502, "Teaching service offline")
