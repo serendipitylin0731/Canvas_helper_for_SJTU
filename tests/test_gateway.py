@@ -158,7 +158,7 @@ class ServerTests(unittest.TestCase):
             401,
         )
 
-    def test_pair_gate_protects_external_service(self):
+    def test_hosted_web_login_authenticates_one_student_without_pairing(self):
         self.app.public = "https://campus.example"
         self.app.origins = {self.app.public}
         headers = {
@@ -169,10 +169,19 @@ class ServerTests(unittest.TestCase):
         }
         result = self.request("GET", "/", headers=headers)
         headers["Cookie"] = result[1]["Set-Cookie"].split(";")[0]
-        self.assertIn("配对码".encode(), result[2])
-        self.assertEqual(self.request("POST", "/api/device/state", {}, headers)[0], 401)
-        self.assertEqual(
-            self.request("POST", "/api/pair", {"token": self.app.token}, headers)[0],
-            200,
-        )
-        self.assertEqual(self.request("POST", "/api/device/state", {}, headers)[0], 200)
+        self.assertIn(b'/web/bridge.js', result[2])
+        self.assertNotIn("配对码".encode(), result[2])
+        self.assertTrue(json.loads(self.request("POST", "/api/device/state", {}, headers)[2])["canvasTokenLoginOnly"])
+        for path in ("/api/device/aiChat", "/api/ai/chat", "/api/device/api", "/api/pair"):
+            self.assertEqual(self.request("POST", path, {"token": self.app.token}, headers)[0], 401)
+        self.assertNotEqual(self.request("POST", "/api/device/login", {"token": ""}, headers)[0], 200)
+        with patch("web.school.Canvas.get", return_value={"id": 42}) as profile:
+            status, _, body = self.request("POST", "/api/device/login", {"token": "student-token"}, headers)
+            profile.assert_called_once_with("users/self/profile")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["user"], "42")
+        self.assertEqual(self.request("POST", "/api/device/aiConfig", {}, headers)[0], 200)
+        guest = {k: v for k, v in headers.items() if k != "Cookie"}
+        self.assertEqual(self.request("POST", "/api/device/aiConfig", {}, guest)[0], 401)
+        self.assertEqual(self.request("POST", "/api/device/logout", {}, headers)[0], 200)
+        self.assertEqual(self.request("POST", "/api/device/aiConfig", {}, headers)[0], 401)

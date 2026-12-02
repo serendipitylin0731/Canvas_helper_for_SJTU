@@ -30,13 +30,16 @@ WEB_FILES = {
     "preview.css",
     "school-export.js",
     "campus-export.js",
-    "pair.js",
     "layout.css",
     "portal-connector.js",
     "notify-worker.js",
     "mark.svg",
 }
 MAX_BODY = 2 * 1024 * 1024
+PUBLIC_SIGN_IN_PATHS = frozenset(
+    "/api/device/" + op
+    for op in ("state", "ready", "login", "resumeLogin", "loginSSO", "resumeSSO", "logout")
+)
 
 
 def data_directory():
@@ -75,12 +78,12 @@ class Session:
         self.refresh_token = ""
         self.oauth_expiry = 0
         self.sso_error = ""
-        self.authorized = not app.public and app.desktop_store is None
+        self.desktop_launched = False
         self.last_used = time.monotonic()
         self.lock = threading.RLock()
 
     def restore_desktop(self, app):
-        self.authorized = True
+        self.desktop_launched = True
         self.school.token = app.desktop_store.read("canvas") or ""
         key = app.desktop_store.read("ai")
         if key:
@@ -156,11 +159,6 @@ class App(ThreadingHTTPServer):
         for session in list(self.sessions.values()):
             session.close()
 
-
-PAIR_PAGE = """<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>连接 Canvas Helper</title><link rel="stylesheet" href="/style.css"><main><h1>连接 Canvas Helper</h1>
-<form class="login-card"><label for="pair">服务配对码</label><input type="password" class="field" required id="pair" autocomplete="off">
-<button class="btn primary" type="submit">连接</button><p role="status"></p></form><!-- client-downloads --></main><script src="/web/pair.js"></script></html>"""
 
 RELEASE_ASSET = f"https://github.com/serendipitylin0731/Canvas_helper_for_SJTU/releases/download/v{VERSION}/Canvas-Helper-{VERSION}"
 CLIENT_DOWNLOADS = f"""<nav class="client-downloads" aria-label="客户端下载">
@@ -290,11 +288,8 @@ class Handler(BaseHTTPRequestHandler):
             mime = "text/javascript"
         self.reply(200, target.read_bytes(), mime)
 
-    def index(self, session):
-        if not session.authorized and not self.server.oauth.configured:
-            page = PAIR_PAGE
-        else:
-            page = (WEB / "index.html").read_text(encoding="utf-8")
+    def index(self):
+        page = (WEB / "index.html").read_text(encoding="utf-8")
         page = page.replace("<!-- client-downloads -->", "" if self.server.desktop_store else CLIENT_DOWNLOADS)
         if self.server.desktop_store:
             page = page.replace(
@@ -310,6 +305,7 @@ class Handler(BaseHTTPRequestHandler):
             "platform": "desktop" if app.desktop_store else "web",
             "autoSSO": app.auto_sso,
             "oauthAvailable": app.oauth.configured,
+            "canvasTokenLoginOnly": bool(app.public and not app.oauth.configured),
             "localWindowSSO": app.local_window is not None,
         }
         if app.local_window:
@@ -387,7 +383,6 @@ class Handler(BaseHTTPRequestHandler):
         with session.lock:
             try:
                 app.oauth.finish(session, nonce, params.get("code", [""])[0])
-                session.authorized = True
                 session.sso_error = ""
             except (ServiceError, school.SchoolError) as error:
                 session.sso_error = str(error)
@@ -443,31 +438,18 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 return
             if path in ("/", "/index.html"):
-                self.index(session)
+                if app.desktop_store and not session.desktop_launched:
+                    raise ServiceError(403, "请从 Canvas Helper 桌面客户端打开。")
+                self.index()
                 return
             if not path.startswith("/api/"):
                 self.static(path)
                 return
-        if path == "/api/pair" and self.command == "POST" and not app.desktop_store:
-            provided = self.read_json().get("token", "")
-            if not isinstance(provided, str) or not hmac.compare_digest(
-                provided.encode(), app.token.encode()
-            ):
-                raise ServiceError(401, "配对码不正确。")
-            session.authorized = True
-            self.reply_json(200, True)
-            return
-        guest_op = (
-            path
-            in {
-                "/api/device/" + op
-                for op in ("state", "ready", "resumeSSO", "loginSSO")
-            }
-            and self.command == "POST"
-            and app.oauth.configured
-        )
-        if not session.authorized and not guest_op:
-            raise ServiceError(401, "请先打开首页并连接此服务。")
+        if app.desktop_store and not session.desktop_launched:
+            raise ServiceError(401, "请从 Canvas Helper 桌面客户端打开。")
+        if app.public and not session.school.connected:
+            if self.command != "POST" or path not in PUBLIC_SIGN_IN_PATHS:
+                raise ServiceError(401, "请先登录 Canvas。")
         if session.refresh_token and not path.endswith(
             ("/logout", "/login", "/resumeSSO", "/loginSSO", "/webSSOBind")
         ):
@@ -558,8 +540,6 @@ class Handler(BaseHTTPRequestHandler):
                         if op == "logout":
                             session.personal = None
                             session.clear_oauth()
-                            if app.public and app.oauth.configured:
-                                session.authorized = False
                             if app.desktop_sso:
                                 app.desktop_sso.clear()
                             if app.desktop_store:
@@ -628,7 +608,7 @@ def main(argv=None, *, native=False):
     parser.add_argument("--env-file", type=Path, default=Path(".env"))
     parser.add_argument("--data-dir", type=Path)
     parser.add_argument(
-        "--public-origin", default="", help="HTTPS 反向代理的外部源，启用浏览器配对"
+        "--public-origin", default="", help="托管网页版在 HTTPS 反向代理上的外部源"
     )
     parser.add_argument(
         "--show-pair-code", action="store_true", help="在自己的终端显示配对码并退出"

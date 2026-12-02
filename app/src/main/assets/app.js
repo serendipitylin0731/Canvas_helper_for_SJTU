@@ -307,7 +307,7 @@ function render(){
   else if(stack.length>1){const b=button('',()=>window.back(),'back');b.append(icon('back'),el('span','','返回'));topBar.append(b);}
   else {const brand=el('div','brand'),mark=el('span','brand-mark');mark.append(icon('book'));brand.append(mark,el('span','','Canvas Helper'));topBar.append(brand);}
   if(state.supportsSSO && !state.connected){
-    if(r.page==='login')login();else schoolLoginPage();
+    if(r.page==='login'||state.canvasTokenLoginOnly)login();else schoolLoginPage();
     updateAssistant(r);return;
   }
   if(state.connected||academicActive){
@@ -1035,47 +1035,12 @@ function timeline(host,date,week,events,selectDay){
   }
   view.append(grid);host.append(view);
 }
-let qrDecoder;
 async function openCampusCode(){
   if(!await call('campusShortcut',{action:'unicode'}))toast('已打开交我办，请点「思源码」');
 }
 async function scanPicture(){
-  const dialog=el('dialog','agenda-editor'),form=el('div'),status=el('p','half-note','拍摄清晰的二维码，或从相册选择图片。');
-  dialog.setAttribute('aria-label','扫一扫');
-  status.setAttribute('role','status');
-  const result=el('pre','qr-result');let generation=0;
-  function picker(label,camera){
-    const input=el('input');input.hidden=true;input.type='file';input.accept='image/*';
-    if(camera)input.setAttribute('capture','environment');
-    input.onchange=async()=>{
-      const file=input.files[0];input.value='';if(!file)return;
-      const attempt=++generation;status.textContent='正在识别…';result.replaceChildren();
-      try{
-        if(!qrDecoder)qrDecoder=new Promise((resolve,reject)=>{
-          const script=el('script');script.src='vendor/jsqr/jsQR.js';script.onload=()=>resolve(window.jsQR);script.onerror=()=>{qrDecoder=null;reject(Error('二维码识别工具载入失败'));};document.head.append(script);
-        });
-        const decode=await qrDecoder;
-        const data=await window.ChatImages.pasted(file);
-        const img=new Image();img.src=data;await img.decode();
-        const canvas=el('canvas');canvas.width=img.width;canvas.height=img.height;
-        const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(img,0,0);
-        const found=decode(ctx.getImageData(0,0,img.width,img.height).data,img.width,img.height);canvas.width=canvas.height=1;
-        if(attempt!==generation||!dialog.open)return;
-        if(!found)throw Error('没有识别到二维码，请靠近后重拍。');
-        status.textContent='识别结果';result.textContent=found.data;
-        if(/^https:\/\//i.test(found.data)){
-          const url=new URL(found.data);if(!url.username&&!url.password)result.append(button('打开链接',()=>openWeb(url.href,'扫码结果'),'text-btn'));
-        }
-      }catch(e){if(dialog.open&&attempt===generation)status.textContent=e.message||'无法识别图片';}
-    };
-    form.append(input,button(label,()=>input.click(),'text-btn'));
-  }
-  form.append(el('h2','','扫一扫'));
-  picker('拍照扫码',true);
-  picker('从相册识别',false);
-  form.append(button('使用交我办扫一扫',async()=>{dialog.close();if(!await call('campusShortcut',{action:'scan'}))toast('已打开交我办，请点「扫一扫」');},'text-btn'));
-  form.append(status,result,button('关闭',()=>dialog.close()));dialog.append(form);document.body.append(dialog);
-  dialog.onclose=()=>{generation++;dialog.remove();};dialog.showModal();
+  try{await call('campusShortcut',{action:'scan'});}
+  catch(error){toast(error.message||'暂时无法打开扫一扫');}
 }
 
 function calendarControls(host,date){
@@ -1576,7 +1541,9 @@ async function startApp(){
   try{
     const saved=await call('state');
     apply({...saved,connected:false});
-    if(saved.supportsSSO){
+    if(saved.canvasTokenLoginOnly){
+      if(saved.hasSaved&&!signedOut())restoreLogin();else render();
+    }else if(saved.supportsSSO){
       if(saved.signedOut||signedOut())render();else unifiedLogin(false,true);
     }else{
       restoreAcademic();

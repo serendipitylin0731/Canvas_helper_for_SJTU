@@ -182,7 +182,6 @@ button.agenda-week-head { border-inline-end: 1px solid var(--line); }
 
 .task > .score{float:right;font:650 15px/1.5 system-ui;color:var(--accent);margin-left:10px}
 
-.qr-result{white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto}.qr-result button{display:block}
 
 .campus-shortcuts {
   display: grid;

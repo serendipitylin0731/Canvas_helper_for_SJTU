@@ -199,7 +199,12 @@ public final class MainActivity extends Activity {
                     case "state": result=state();break;
                     case "campusShortcut":{
                         String action=a.getString("action");
-                        if(!java.util.Arrays.asList("unicode","scan").contains(action))throw new IOException("未知的校园功能");
+                        if("scan".equals(action)){
+                            startActivity(new Intent(MainActivity.this,QrScanActivity.class));
+                            result=true;
+                            break;
+                        }
+                        if(!"unicode".equals(action))throw new IOException("未知的校园功能");
                         final String pkg="edu.sjtu.infoplus.taskcenter";
                         Intent link=new Intent(Intent.ACTION_VIEW,Uri.parse("taskcenter://edu.sjtu.push/"+action)).setPackage(pkg);
                         try{startActivity(link);result=true;}

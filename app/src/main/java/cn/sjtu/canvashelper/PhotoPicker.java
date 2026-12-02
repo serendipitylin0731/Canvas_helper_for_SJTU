@@ -16,7 +16,7 @@ import java.util.UUID;
 
 /** File inputs in the trusted chat UI use the system document picker or full-resolution camera. */
 public final class PhotoPicker extends Fragment {
-    private static final int PICK=1;
+    private static final int PICK=1, CAMERA_PERMISSION=2;
     private ValueCallback<Uri[]> callback;
     private Uri cameraUri;
     static void install(Activity activity,WebView web){
@@ -36,9 +36,25 @@ public final class PhotoPicker extends Fragment {
     private void choose(ValueCallback<Uri[]> result,WebChromeClient.FileChooserParams params){
         if(callback!=null){result.onReceiveValue(null);return;}
         callback=result;
+        if(params.isCaptureEnabled() && getActivity().checkSelfPermission(android.Manifest.permission.CAMERA)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            requestPermissions(new String[]{android.Manifest.permission.CAMERA},CAMERA_PERMISSION);
+            return;
+        }
+        launch(params.isCaptureEnabled(),params.getMode()==WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE);
+    }
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grants){
+        super.onRequestPermissionsResult(request,permissions,grants);
+        if(request!=CAMERA_PERMISSION||callback==null)return;
+        if(grants.length>0&&grants[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)launch(true,false);
+        else{
+            callback.onReceiveValue(null);callback=null;
+            android.widget.Toast.makeText(getActivity(),"拍照需要相机权限，也可以从相册选图",android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+    private void launch(boolean capture,boolean multiple){
         try{
             Intent intent;
-            if(params.isCaptureEnabled()){
+            if(capture){
                 String name=UUID.randomUUID()+".jpg";
                 cameraUri=new Uri.Builder().scheme("content").authority(getActivity().getPackageName()+".photo").appendPath(name).build();
                 File file=ChatPhotoProvider.file(getActivity(),cameraUri);
@@ -48,7 +64,7 @@ public final class PhotoPicker extends Fragment {
                 intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_READ_URI_PERMISSION);
             }else{
                 intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
-                intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,params.getMode()==WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE);
+                intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,multiple);
             }
             startActivityForResult(intent,PICK);
         }catch(Exception error){
