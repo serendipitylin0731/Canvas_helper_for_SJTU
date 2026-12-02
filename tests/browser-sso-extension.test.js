@@ -19,7 +19,7 @@ function worker(){
   const env=vm.createContext({chrome,crypto:webcrypto,URL});
   env.importScripts=name=>vm.runInContext(fs.readFileSync(path.join(ext,name),'utf8'),env);
   vm.runInContext(fs.readFileSync(path.join(ext,'worker.js'),'utf8'),env);
-  const post=(tab,url,side,op,args)=>new Promise((resolve,reject)=>receive({side,op,...args},{id:'fixture',frameId:0,tab:{id:tab},url},r=>r.error?reject(Error(r.error)):resolve(r.value)));
+  const post=(tab,url,side,op,args)=>new Promise((resolve,reject)=>receive({side,op,...args},{id:'fixture',frameId:0,tab:{id:tab,windowId:7},url},r=>r.error?reject(Error(r.error)):resolve(r.value)));
   return {tabs,session,local,post,helper:(op,owner='',args={},tab=1)=>post(tab,helper,'helper',op,{owner,args}),setUser:id=>officialUser=id};
 }
 test('only approved loopback origins can use the page connector and school extension', async () => {
@@ -63,6 +63,11 @@ test('local helper reuses approved Canvas identity and pairs the matching studen
   assert.equal(await w.helper('canvasBegin','',{interactive:false}),null);
   const grant=await w.helper('canvasBegin','',{interactive:true});
   const ct=[...w.tabs.values()].find(t=>t.url===canvas+'login/openid_connect');assert.ok(ct?.active);
+  assert.equal(ct.windowId,7);
+  assert.equal(ct.openerTabId,1);
+  assert.equal((await w.helper('canvasBegin','',{interactive:false})).flow,grant.flow);
+  assert.equal((await w.helper('canvasBegin','',{interactive:true})).flow,grant.flow);
+  assert.equal(w.tabs.size,1);
   assert.equal((await w.post(ct.id,canvas,'canvas','pending',{})).flow,grant.flow);
   await assert.rejects(w.post(ct.id,'https://jaccount.sjtu.edu.cn/','canvas','grant',{flow:grant.flow,who:{user:'371',fingerprint:fp}}));
   await w.post(ct.id,canvas,'canvas','grant',{flow:grant.flow,who:{user:'371',fingerprint:fp}});

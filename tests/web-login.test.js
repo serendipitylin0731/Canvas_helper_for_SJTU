@@ -33,7 +33,10 @@ function browser({local=true, extension=false, native=false, oauth=false, popupA
       async connectCanvas(interactive){events.push(['extension',interactive]);return '27';},
       async available(){return extension;}
     },
-    open(){
+    open(url,target,features){
+      assert.equal(url,'about:blank');
+      assert.equal(target,'_blank');
+      assert.equal(features,undefined);
       events.push(['popup']);
       if(!popupAllowed)return null;
       openPopup={
@@ -67,7 +70,7 @@ function browser({local=true, extension=false, native=false, oauth=false, popupA
   vm.runInNewContext(code,context);
   return {
     events,window,get popup(){return openPopup;},
-    call(op){return new Promise((resolve,reject)=>{replies.set(++seq,{resolve,reject});window.Device.invoke(seq,op,'{}');});},
+    call(op,args={}){return new Promise((resolve,reject)=>{replies.set(++seq,{resolve,reject});window.Device.invoke(seq,op,JSON.stringify(args));});},
     finishCallback(){
       const marker=openPopup.sessionStorage.getItem('canvas-helper:oauth-window');
       assert.ok(marker);
@@ -78,13 +81,17 @@ function browser({local=true, extension=false, native=false, oauth=false, popupA
 
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 
-test('local login button opens the server school window without an extension; grades use that session',async()=>{
+test('local tab login offers first-time extension setup and keeps a separate school window as an explicit fallback',async()=>{
   const ui=browser({native:true});
   await ui.call('state');
-  const account=await ui.call('loginSSO');
+  const missing=await ui.call('loginSSO');
+  assert.equal(missing.browserSetup,true);
+  assert.equal(missing.connected,false);
+  assert.deepEqual(ui.events,[['rpc','state'],['probe'],['rpc','state']]);
+  const account=await ui.call('loginSSO',{separateWindow:true});
   assert.equal(account.connected,true);
   assert.deepEqual(await ui.call('scores'),['portal-grades']);
-  assert.deepEqual(ui.events,[['rpc','state'],['probe'],['rpc','loginSSO'],['rpc','scores']]);
+  assert.deepEqual(ui.events.slice(-2),[['rpc','loginSSO'],['rpc','scores']]);
 });
 
 test('installed local extension opens the one school tab and binds the result',async()=>{
@@ -94,7 +101,7 @@ test('installed local extension opens the one school tab and binds the result',a
   assert.deepEqual(ui.events,[['rpc','state'],['probe'],['extension',true],['rpc','webSSOBind']]);
 });
 
-test('hosted login reserves the popup immediately and waits for a verified server callback',async()=>{
+test('hosted login reserves a normal tab immediately and waits for a verified server callback',async()=>{
   const ui=browser({local:false,oauth:true,login:()=>({authUrl}),resume:()=>connected});
   await ui.call('state');
   const pending=ui.call('loginSSO');

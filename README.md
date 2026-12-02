@@ -9,7 +9,7 @@
 | 平台 | 打开方式 | 教务与提醒 |
 | --- | --- | --- |
 | Android 8.0 及以上 | 安装发布页的签名 APK，可直接覆盖更新 | 首选 jAccount，Canvas 和教务使用同一应用登录窗口；支持系统后台截止提醒 |
-| 网页 | 解压发布页的 Web ZIP，在解压目录运行下方命令，用浏览器打开本机地址 | Windows 或 WSL 本机点击登录即可打开学校窗口，Chrome/Edge 也可复用扩展关联的校园会话。截止提醒需授权通知并保持网页打开 |
+| 网页 | 解压发布页的 Web ZIP，在解压目录运行下方命令，用浏览器打开本机地址 | Chrome/Edge 在当前浏览器的新标签页完成学校登录，可复用校园会话。截止提醒需授权通知并保持网页打开 |
 | Windows 10/11 x64 | 双击 Windows x64 EXE，使用系统的 Microsoft Edge WebView2 运行时 | 复用本应用 WebView2 配置中的 jAccount 会话；需要验证时打开学校窗口。Windows DPAPI 保护可选个人密钥和已验证的教务会话。截止提醒需保持应用运行并允许通知 |
 
 网页使用 Python 3.10 或以上版本的标准库。在仓库根目录或 Web ZIP 的解压目录执行：
@@ -20,11 +20,11 @@ python3 -m web.server
 
 Windows 也可使用 `py -3 -m web.server`。默认地址为 `http://127.0.0.1:8765/`。运行 `python3 -m web.server --port 13333` 可改用 `http://127.0.0.1:13333/`。网页中输入的 Canvas 密钥仅留在当前浏览器对应的服务端内存会话，服务重启或会话过期后需重新输入。课程对话和已导入的教务数据按账号保存在浏览器本地。
 
-**本机网页登录**　在 Windows x64 或带 Windows 互操作的 WSL 中，解压完整 Web ZIP，启动服务后点击「用 jAccount 登录」。随包提供的 Windows 程序会打开学校官方认证窗口。完成认证后，窗口关闭，原网页即可查看课程、课表和成绩。关闭认证窗口后可以在原网页重试。同一浏览器中打开相同地址的多个标签页会共用这次认证。登录时刷新网页会显示当前认证状态，可切回学校窗口或取消，认证成功后自动进入首页。换浏览器或重启本机服务需重新连接。Windows 上也可以直接运行 `Canvas-Helper-1.4.3-Windows-x64.exe --serve-web --port 13333`。Linux 图形桌面安装 pywebview 的 GTK/WebKit 后端后也支持本机学校窗口。
+**本机网页登录**　在 Chrome 或 Edge 打开 Canvas Helper，点击「用 jAccount 登录」。首次使用按页面提示安装交大登录扩展，也可以加载 Web ZIP 里的 `web/portal-extension`。安装后刷新页面，再次点击登录会在当前浏览器的新标签打开学校官方认证。首次关联请在 Canvas 页面确认，认证完成后会回到原标签。扩展支持本机 `127.0.0.1` 和 `localhost` 的 8765、13333 端口。
 
-**复用浏览器中的校园登录**　Chrome 或 Edge 可以加载 Web ZIP 内的 `web/portal-extension` 扩展。点击「用 jAccount 登录」会自动打开学校标签页，首次关联需要在学校页面确认。扩展支持本机 `127.0.0.1` 和 `localhost` 的 8765、13333 端口。没有本机学校窗口的环境也可以使用这种方式。
+**独立学校窗口**　也可在登录页的「其他连接方式」选择「用独立学校窗口登录」。这条路径在 Windows x64、带 Windows 互操作的 WSL 以及配置了 GTK/WebKit 的 Linux 图形桌面可用。Windows 可直接运行 `Canvas-Helper-1.4.4-Windows-x64.exe --serve-web --port 13333`。
 
-**托管网页**　学校已为应用开通 Canvas Developer Key 的站点，可在服务端设置 `CANVAS_CLIENT_ID`、`CANVAS_CLIENT_SECRET`，并登记 `https://站点域名/auth/canvas/callback` 为回调地址。登录按钮会打开 Canvas 官方 OAuth 授权页，经学校 jAccount 登录后回到应用。应用密钥仅存于服务器。该方式授予 Canvas 访问权限，远程网页的教务数据可使用学校官网导出后导入。服务器部署及 AI 配对见下节。[Canvas 官方 OAuth 文档](https://developerdocs.instructure.com/services/canvas/oauth2/file.oauth)
+**托管网页**　学校已为应用开通 Canvas Developer Key 的站点，可在服务端设置 `CANVAS_CLIENT_ID`、`CANVAS_CLIENT_SECRET`，并登记 `https://站点域名/auth/canvas/callback` 为回调地址。登录按钮会在浏览器新标签页打开 Canvas 官方 OAuth 授权页，经学校 jAccount 登录后回到应用。应用密钥仅存于服务器。该方式授予 Canvas 访问权限，远程网页的教务数据可使用学校官网导出后导入。服务器部署及 AI 配对见下节。[Canvas 官方 OAuth 文档](https://developerdocs.instructure.com/services/canvas/oauth2/file.oauth)
 
 ## 课程 AI 助教
 
@@ -40,7 +40,7 @@ Windows 也可使用 `py -3 -m web.server`。默认地址为 `http://127.0.0.1:8
 
 ## 首次使用
 
-1. 打开应用时先检查当前登录环境。已登录且授权有效时直接进入首页；未登录时，安卓和桌面版打开学校官方 jAccount 窗口，网页版点击「用 jAccount 登录」即可打开学校认证窗口。完成一次统一认证后，Canvas 和教学信息服务网分别建立自己的会话。密码和二次验证始终在学校页面完成。安卓使用本 App 的学校登录窗口，Windows 使用本应用的 WebView2 配置。手机上其他 App 或桌面其他浏览器里的登录资料由系统隔离。主动退出后，下一次启动会等待你再次选择登录。已有个人 Canvas 密钥仍可在「其他连接方式」使用。[交大统一认证](https://developer.sjtu.edu.cn/auth/jaccount.html)
+1. 打开应用时先检查当前登录环境。已登录且授权有效时直接进入首页；未登录时，安卓和桌面版打开学校官方 jAccount 窗口，网页版点击「用 jAccount 登录」会在浏览器打开新的学校标签页。完成一次统一认证后，Canvas 和教学信息服务网分别建立自己的会话。密码和二次验证始终在学校页面完成。安卓使用本 App 的学校登录窗口，Windows 使用本应用的 WebView2 配置。手机上其他 App 或桌面其他浏览器里的登录资料由系统隔离。主动退出后，下一次启动会等待你再次选择登录。已有个人 Canvas 密钥仍可在「其他连接方式」使用。[交大统一认证](https://developer.sjtu.edu.cn/auth/jaccount.html)
 2. 如需作业提醒，登录后在设置中打开「截止提醒」，并允许系统通知。App 在截止前 24 小时和 1 小时两个时段检查未提交作业，同一截止时间的同一时段只提醒一次。Android 大约每 30 分钟安排一次联网检查，省电模式和网络状态会影响送达时间。
 3. 在「课表 → 同步教务课表」可更新教学信息服务网的数据。已有登录可直接同步；登录过期时会打开学校的 jAccount 页面。可通过学校网页或交我办完成登录。如果首次连接中断或 20 秒内未显示登录内容，App 会切换到教务登录页。也可以随时点「改用教务登录页」，在学校页面选择「通过 jAccount 登录」。返回后会检查教务登录状态，也可点「检查登录」。各学期排课按日期合并，正式成绩可在「成绩」页单独同步。
 

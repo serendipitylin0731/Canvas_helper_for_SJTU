@@ -73,6 +73,9 @@ body{isolation:isolate}
 .sso-card { max-width: 480px; }
 .sso-card .btn.primary { min-height: 44px; }
 .sso-card .sso-feedback { margin: 0 0 12px; color: var(--secondary); font-size: 14px; }
+.sso-browser-setup { margin-top: 16px; padding: 14px; border-radius: 10px; background: var(--paper); }
+.sso-browser-setup .text-btn { display: inline-block; margin-top: 3px; text-decoration: underline; }
+.sso-browser-setup .half-note { margin-bottom: 0; }
 .sso-alternatives { margin-top: 16px; font-size: 14px; color: var(--secondary); }
 .sso-alternatives summary { cursor: pointer; }
-.sso-alternatives .text-btn { margin: 5px 0 0; }
+.sso-alternatives .text-btn { display: block; margin: 5px 0 0; }

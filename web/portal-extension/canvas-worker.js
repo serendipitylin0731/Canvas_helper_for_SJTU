@@ -10,7 +10,7 @@ async function dropCanvas(local, forget=false) {
   if(forget&&r)await chrome.storage.local.remove(rememberedKey(r.origin));
   if(r?.portal)await chrome.tabs.remove(r.portal).catch(()=>{});
 }
-async function startCanvas(tab,origin,interactive) {
+async function startCanvas(tab,origin,interactive,windowId) {
   let old=await canvasBinding(tab);
   if(old?.origin===origin&&old.status==='linked'){
     const auth=await safeSchool(old.portal,{op:'canvasRead',kind:'identity',owner:old.user,args:{}});
@@ -19,10 +19,26 @@ async function startCanvas(tab,origin,interactive) {
       return {flow:old.flow,expires:Date.now()+1000,user:old.user};
     }
   }
+  if(old?.origin===origin&&old.status==='pending'&&old.expires>Date.now()){
+    const portal=await chrome.tabs.get(old.portal).catch(()=>null);
+    if(portal){
+      if(interactive){
+        if(!old.interactive){
+          old={...old,interactive:true,expires:Date.now()+300000};
+          await canvasSave(tab,old);
+          await safeSchool(old.portal,{op:'canvasPrompt'});
+        }
+        await focus(old.portal);
+      }
+      return {flow:old.flow,expires:old.expires};
+    }
+  }
   if(old)await dropCanvas(tab);
   const saved=(await chrome.storage.local.get(rememberedKey(origin)))[rememberedKey(origin)]||'';
   if(!interactive&&!saved)return null;
-  const portal=await chrome.tabs.create({url:CANVAS_ORIGIN+'/login/openid_connect',active:interactive});
+  const tabOptions={url:CANVAS_ORIGIN+'/login/openid_connect',active:interactive,openerTabId:tab};
+  if(Number.isInteger(windowId))tabOptions.windowId=windowId;
+  const portal=await chrome.tabs.create(tabOptions);
   const flow=crypto.randomUUID(),expires=Date.now()+(interactive?300000:12000);
   await canvasSave(tab,{local:tab,portal:portal.id,origin,status:'pending',flow,expires,interactive,savedUser:saved});
   // A cached landing page may have injected its script before this binding was saved.
@@ -57,14 +73,14 @@ async function canvasCommand(message,sender,source) {
     });
   }
   if(message.side!=='helper'||!LOCAL.has(source.origin)||!['/','/index.html'].includes(source.pathname))throw Error('无效的本机地址');
-  if(op==='canvasBegin')return exclusive(tab,()=>startCanvas(tab,source.origin,!!args.interactive));
+  if(op==='canvasBegin')return exclusive(tab,()=>startCanvas(tab,source.origin,!!args.interactive,sender.tab.windowId));
   const r=await canvasBinding(tab);
   if(op==='canvasDisconnect'){await chrome.storage.local.remove(rememberedKey(source.origin));if(r?.origin===source.origin)await dropCanvas(tab);return true;}
   if(!r||r.origin!==source.origin)return null;
   if(op==='canvasPoll'){
     if(args.flow!==r.flow)return null;
     if(r.status!=='linked' && (r.expires<Date.now()||args.cancel)){await dropCanvas(tab);return null;}
-    return {status:r.status,user:r.user};
+    return {status:r.status,user:r.user,expires:r.expires};
   }
   if(op!=='canvasRead'||r.status!=='linked'||owner!==r.user)throw Error('请先登录并关联 Canvas');
   if(!['identity','api','file','coursePage','launch','ticket','submit','confirm'].includes(args.kind))throw Error('不支持的学校操作');

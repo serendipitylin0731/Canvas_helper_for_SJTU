@@ -78,12 +78,15 @@
     const ticket=await send('canvasBegin','',{interactive});
     if(!ticket)return null;
     if(ticket.user)return ticket.user;
-    while(Date.now()<ticket.expires){
+    let expires=ticket.expires;
+    while(Date.now()<expires){
       const state=await send('canvasPoll','',{flow:ticket.flow});
       if(!state)return null;if(state.status==='linked')return state.user;
+      expires=state.expires||expires;
       await new Promise(resolve=>setTimeout(resolve,350));
     }
-    await send('canvasPoll','',{flow:ticket.flow,cancel:true});
+    const last=await send('canvasPoll','',{flow:ticket.flow});
+    if(last?.status==='linked')return last.user;
     if(interactive)throw Error('等待学校登录超时，请重新连接');return null;
   }
   async function academicAfterSSO(owner){

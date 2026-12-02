@@ -1,13 +1,13 @@
 'use strict';
 (() => {
   const local = localStorage;
-  const popupKey = 'canvas-helper:oauth-window';
+  const tabKey = 'canvas-helper:oauth-window';
   const completionKey = 'canvas-helper:oauth-complete';
-  // An OAuth popup comes back to this origin after the server verifies its callback.
-  const returnedPopup = sessionStorage.getItem(popupKey);
-  if (returnedPopup) {
-    sessionStorage.removeItem(popupKey);
-    local.setItem(completionKey, returnedPopup);
+  // The school sends the authorization tab back after the server verifies its callback.
+  const returnedTab = sessionStorage.getItem(tabKey);
+  if (returnedTab) {
+    sessionStorage.removeItem(tabKey);
+    local.setItem(completionKey, returnedTab);
     local.removeItem(completionKey);
     window.close();
   }
@@ -152,29 +152,29 @@
   }
   function helperSSO(op,args={},owner=browserOwner){return rpc('webSSO'+op,{...args,user:owner});}
 
-  function oauthWindow() {
-    const popup=window.open('about:blank','_blank','popup,width=820,height=720');
-    if (!popup) return null;
+  function openOAuthTab() {
+    const tab=window.open('about:blank','_blank');
+    if (!tab) return null;
     try {
-      popup.opener=null;
+      tab.opener=null;
       const id=crypto.randomUUID();
-      popup.sessionStorage.setItem(popupKey,id);
-      popup.document.title='正在打开交大统一身份认证';
-      popup.document.body.textContent='正在连接学校认证服务…';
-      return {popup,id};
+      tab.sessionStorage.setItem(tabKey,id);
+      tab.document.title='正在打开交大统一身份认证';
+      tab.document.body.textContent='正在连接学校认证服务…';
+      return {tab,id};
     } catch (_) {
-      popup.close();
+      tab.close();
       return null;
     }
   }
 
-  function waitForOAuth({popup,id},authUrl) {
+  function waitForOAuth({tab,id},authUrl) {
     return new Promise((resolve,reject)=>{
       let timeout,watch,closedTimer;
       function finish(error) {
         window.removeEventListener('storage',completed);
         clearInterval(watch);clearTimeout(timeout);clearTimeout(closedTimer);
-        popup.close();
+        tab.close();
         if (error) reject(error); else resolve();
       }
       function completed(event) {
@@ -184,41 +184,41 @@
       timeout=setTimeout(()=>finish(Error('学校授权已超时，请重新登录。')),300000);
       watch=setInterval(()=>{
         // Give the callback's storage event time to arrive when the window closes itself.
-        if (popup.closed && !closedTimer) closedTimer=setTimeout(()=>finish(),400);
+        if (tab.closed && !closedTimer) closedTimer=setTimeout(()=>finish(),400);
       },400);
-      try {popup.location.replace(authUrl);} catch (error) {finish(error);}
+      try {tab.location.replace(authUrl);} catch (error) {finish(error);}
     });
   }
 
-  async function serverSSO(interactive,canOpenPopup) {
-    const dialog=interactive && oauthAvailable && canOpenPopup ? oauthWindow() : null;
+  async function serverSSO(interactive,openTab=false) {
+    const authorization=interactive && openTab ? openOAuthTab() : null;
     try {
       const result=await rpc(interactive?'loginSSO':'resumeSSO');
       if (!result?.authUrl) return state(result);
       const u=new URL(result.authUrl);
       if(u.origin!=='https://oc.sjtu.edu.cn'||u.pathname!=='/login/oauth2/auth')throw Error('学校授权地址无效');
-      if (!dialog) {
+      if (!authorization) {
         location.assign(u.href);
         // This page will navigate through the callback. Keep the sign-in UI in progress.
         return new Promise(()=>{});
       }
-      if (dialog.popup.closed) return state({...await rpc('state'),connected:false});
-      await waitForOAuth(dialog,u.href);
+      if (authorization.tab.closed) return state({...await rpc('state'),connected:false});
+      await waitForOAuth(authorization,u.href);
       return state(await rpc('resumeSSO'));
     } finally {
-      if (dialog && !dialog.popup.closed) dialog.popup.close();
+      if (authorization && !authorization.tab.closed) authorization.tab.close();
     }
   }
 
-  async function connectSSO(interactive){
+  async function connectSSO(interactive,{separateWindow=false}={}){
     // The original tab consumes any authorization error and verifies the account.
-    if (returnedPopup && !interactive) return state(await rpc('state'));
+    if (returnedTab && !interactive) return state(await rpc('state'));
     const connector=window.SchoolConnector;
-    // On hosted sites reserve a popup before any network request or extension probe.
-    if (!isDesktop && !connector?.localOrigin && oauthAvailable) {
+    // Reserve the authorization tab while the user gesture is still active.
+    if (!isDesktop && oauthAvailable && !separateWindow) {
       const result=await serverSSO(interactive,true);startScan();return result;
     }
-    if(!isDesktop && authMode!=='localWindow' && connector?.localOrigin && await connector.supportsSSO()){
+    if(!isDesktop && !separateWindow && (interactive || authMode!=='localWindow') && connector?.localOrigin && await connector.supportsSSO()){
       const user=await connector.connectCanvas(interactive);
       if(!user){
         browserOwner='';
@@ -233,8 +233,10 @@
       const bound=await helperSSO('Bind',{},user);browserOwner=user;
       const result=state(bound);startScan();return result;
     }
-    // The local service opens its own school sign-in window, just as the desktop app does.
-    const result=await serverSSO(interactive,!isDesktop&&!localWindowSSO);
+    if(interactive && !isDesktop && connector?.localOrigin && !separateWindow){
+      return {...state(await rpc('state')),connected:false,browserSetup:true};
+    }
+    const result=await serverSSO(interactive);
     if(result.connected && result.authMode==='localWindow'){
       try{local.setItem('canvas-helper:school-signed-in',crypto.randomUUID());}catch(_){}
     }
@@ -272,7 +274,7 @@
     return rpc(op,args);
   }
   async function operation(op,args) {
-    if(op==='resumeSSO'||op==='loginSSO')return connectSSO(op==='loginSSO');
+    if(op==='resumeSSO'||op==='loginSSO')return connectSSO(op==='loginSSO',args);
     if(['state','login','resumeLogin'].includes(op)){
       if(op==='login')browserOwner='';
       const value=state(await rpc(op,args));startScan();return value;
