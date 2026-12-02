@@ -19,10 +19,10 @@ function storage() {
   };
 }
 
-function browser({local=true, extension=false, native=false, oauth=false, popupAllowed=true, login, resume}={}) {
-  const events=[], listeners=new Map(), localStorage=storage(), sessionStorage=storage();
+function browser({local=true, extension=false, native=false, oauth=false, login, resume}={}) {
+  const events=[], localStorage=storage();
   const replies=new Map();
-  let seq=0, openPopup;
+  let seq=0;
   const capabilities={localWindowSSO:native,oauthAvailable:oauth};
   const location=new URL(local?'http://127.0.0.1:13333/':'https://helper.example/');
   location.assign=url=>events.push(['assign',url]);
@@ -33,26 +33,12 @@ function browser({local=true, extension=false, native=false, oauth=false, popupA
       async connectCanvas(interactive){events.push(['extension',interactive]);return '27';},
       async available(){return extension;}
     },
-    open(url,target,features){
-      assert.equal(url,'about:blank');
-      assert.equal(target,'_blank');
-      assert.equal(features,undefined);
-      events.push(['popup']);
-      if(!popupAllowed)return null;
-      openPopup={
-        sessionStorage:storage(),document:{body:{}},closed:false,
-        close(){this.closed=true;},
-        location:{replace:url=>events.push(['navigate',url])}
-      };
-      return openPopup;
-    },
+    open(){throw Error('School authentication should navigate the active tab');},
     reply(id,value,error){const cb=replies.get(id);replies.delete(id);if(error)cb.reject(Error(error));else cb.resolve(value);},
-    addEventListener:(event,fn)=>listeners.set(event,fn),
-    removeEventListener:(event,fn)=>{if(listeners.get(event)===fn)listeners.delete(event);}
   };
   const document={querySelector:()=>null,addEventListener(){}};
   const context={
-    document,window,location,localStorage,sessionStorage,navigator:{},URL,crypto:webcrypto,AbortController,
+    document,window,location,localStorage,navigator:{},URL,crypto:webcrypto,AbortController,
     setTimeout,clearTimeout,setInterval,clearInterval,matchMedia:()=>({addEventListener(){}}),
     async fetch(url){
       const op=url.slice('/api/device/'.length);
@@ -69,68 +55,49 @@ function browser({local=true, extension=false, native=false, oauth=false, popupA
   };
   vm.runInNewContext(code,context);
   return {
-    events,window,get popup(){return openPopup;},
+    events,
     call(op,args={}){return new Promise((resolve,reject)=>{replies.set(++seq,{resolve,reject});window.Device.invoke(seq,op,JSON.stringify(args));});},
-    finishCallback(){
-      const marker=openPopup.sessionStorage.getItem('canvas-helper:oauth-window');
-      assert.ok(marker);
-      listeners.get('storage')({key:'canvas-helper:oauth-complete',newValue:marker,storageArea:localStorage});
-    }
   };
 }
 
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 
-test('local tab login offers first-time extension setup and keeps a separate school window as an explicit fallback',async()=>{
+test('the main login button opens the local school page without checking or requiring extensions',async()=>{
   const ui=browser({native:true});
   await ui.call('state');
-  const missing=await ui.call('loginSSO');
-  assert.equal(missing.browserSetup,true);
-  assert.equal(missing.connected,false);
-  assert.deepEqual(ui.events,[['rpc','state'],['probe'],['rpc','state']]);
-  const account=await ui.call('loginSSO',{separateWindow:true});
+  const account=await ui.call('loginSSO');
   assert.equal(account.connected,true);
   assert.deepEqual(await ui.call('scores'),['portal-grades']);
-  assert.deepEqual(ui.events.slice(-2),[['rpc','loginSSO'],['rpc','scores']]);
+  assert.deepEqual(ui.events,[['rpc','state'],['rpc','loginSSO'],['rpc','scores']]);
+
+  const installed=browser({native:true,extension:true});
+  await installed.call('state');
+  assert.equal((await installed.call('loginSSO')).authMode,'localWindow');
+  assert.deepEqual(installed.events,[['rpc','state'],['rpc','loginSSO']]);
 });
 
 test('installed local extension opens the one school tab and binds the result',async()=>{
-  const ui=browser({native:true,extension:true});
+  const ui=browser({extension:true});
   await ui.call('state');
   assert.equal((await ui.call('loginSSO')).authMode,'browser');
   assert.deepEqual(ui.events,[['rpc','state'],['probe'],['extension',true],['rpc','webSSOBind']]);
 });
 
-test('hosted login reserves a normal tab immediately and waits for a verified server callback',async()=>{
-  const ui=browser({local:false,oauth:true,login:()=>({authUrl}),resume:()=>connected});
+test('registered web sign-in navigates the current tab to Canvas and restores the verified session on return',async()=>{
+  const ui=browser({local:true,extension:true,oauth:true,login:()=>({authUrl}),resume:()=>connected});
   await ui.call('state');
-  const pending=ui.call('loginSSO');
-  assert.deepEqual(ui.events.slice(1),[['popup'],['rpc','loginSSO']]);
+  ui.call('loginSSO');
   await tick();
-  assert.deepEqual(ui.events.at(-1),['navigate',authUrl]);
-  assert.equal(ui.popup.opener,null);
-  ui.finishCallback();
-  assert.equal((await pending).user,'27');
-  assert.deepEqual(ui.events.at(-1),['rpc','resumeSSO']);
-  assert.equal(ui.popup.closed,true);
+  assert.deepEqual(ui.events,[['rpc','state'],['rpc','loginSSO'],['assign',authUrl]]);
+  const returned=browser({local:true,extension:true,oauth:true,resume:()=>connected});
+  await returned.call('state');
+  assert.equal((await returned.call('resumeSSO')).user,'27');
+  assert.deepEqual(returned.events,[['rpc','state'],['rpc','resumeSSO']]);
 });
 
-test('closing the school window before authorization returns to the logged-out page',async()=>{
-  const ui=browser({local:false,oauth:true,login:()=>({authUrl})});
-  await ui.call('state');
-  const pending=ui.call('loginSSO');await tick();
-  ui.popup.close();
-  assert.equal((await pending).connected,false);
-});
-
-test('a blocked popup navigates the same tab, and a non-school OAuth address is rejected',async()=>{
-  const ui=browser({local:false,oauth:true,popupAllowed:false,login:()=>({authUrl})});
-  await ui.call('state');
-  ui.call('loginSSO');await tick();
-  assert.deepEqual(ui.events.at(-1),['assign',authUrl]);
-
+test('an unexpected authorization destination does not navigate the browser',async()=>{
   const invalid=browser({local:false,oauth:true,login:()=>({authUrl:'https://example.org/foo'})});
   await invalid.call('state');
   await assert.rejects(invalid.call('loginSSO'),/授权地址无效/);
-  assert.equal(invalid.popup.closed,true);
+  assert.deepEqual(invalid.events,[['rpc','state'],['rpc','loginSSO']]);
 });

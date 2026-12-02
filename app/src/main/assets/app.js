@@ -10,7 +10,7 @@ const iconPaths={
 };
 let state={}, stack=[{page:'home'}], seq=0, version=0, incomingRoute='', toastTimer;
 let courses=[], cache=new Map(), sharedFiles=[];
-let restoring=false, signingIn=false, loginUsesTab=false, loginError='';
+let restoring=false, signingIn=false, loginError='';
 let loginPoll;
 const signedOutKey='canvas-helper:sso-signed-out';
 let loginGeneration=0;
@@ -219,33 +219,22 @@ function schoolLoginPage(){
   const localWindow=state.platform==='web' && state.localWindowSSO;
   const checking=restoring || state.ssoPending==='checking';
   if(restoring || signingIn || state.ssoPending){
-    const label=el('p','',checking?'正在检查已有的交大登录状态…':
-      loginUsesTab?'请在浏览器的学校标签页完成 jAccount 认证…':'请在学校登录窗口完成 jAccount 认证…');
+    const label=el('p','',checking?'正在检查已有的交大登录状态…':'请在学校页面完成 jAccount 认证…');
     label.setAttribute('role','status');card.append(label);
     if(localWindow){
       if(checking)card.append(button('用 jAccount 登录',()=>unifiedLogin(true),'btn primary wide'));
-      else if(!loginUsesTab)card.append(button('切回学校登录窗口',async()=>{
+      else card.append(button('切回学校登录窗口',async()=>{
         if(!await call('focusLocalSSO'))toast('学校窗口尚未打开，可以稍后再试或取消登录。');
       },'btn primary wide'));
-      if(!restoring&&!loginUsesTab)card.append(button('取消登录',cancelLocalLogin,'text-btn'));
+      if(!restoring)card.append(button('取消登录',cancelLocalLogin,'text-btn'));
     }
   }else{
     card.append(el('h2','','交大统一身份认证'),el('p','half-note','使用 jAccount 登录，进入 Canvas 课程并同步教务课表和成绩。'));
     if(loginError){const warning=el('p','sso-feedback',loginError);warning.setAttribute('role','status');card.append(warning);}
     const launch=button('用 jAccount 登录',()=>unifiedLogin(true),'btn primary wide');
     launch.dataset.ssoLogin='';card.append(launch);
-    if(state.browserSetup){
-      const setup=el('section','sso-browser-setup');
-      const download=el('a','text-btn','下载交大登录扩展');
-      download.href='/api/web-extension.zip';download.download='Canvas-Helper-交大登录扩展.zip';
-      setup.append(el('h3','','首次在浏览器标签页登录'),download,
-        el('p','half-note','解压下载的文件。在 Chrome 或 Edge 的扩展管理页打开开发者模式，选择「加载已解压的扩展程序」，选中解压目录。完成后刷新本页，再点「用 jAccount 登录」。'));
-      card.append(setup);
-    }
     const alternatives=el('details','sso-alternatives');
-    alternatives.append(el('summary','','其他连接方式'));
-    if(localWindow)alternatives.append(button('用独立学校窗口登录',()=>unifiedLogin(true,false,true),'text-btn'));
-    alternatives.append(button('使用 Canvas 个人访问密钥',()=>go('login'),'text-btn'));
+    alternatives.append(el('summary','','其他连接方式'),button('使用 Canvas 个人访问密钥',()=>go('login'),'text-btn'));
     if(state.hasSaved)alternatives.append(button('退出并清除本机账号',forgetAccount,'text-btn'));
     card.append(alternatives);
   }
@@ -293,23 +282,20 @@ async function cancelLocalLogin(){
     if(attempt===loginGeneration){signingIn=false;restoring=false;render();}
   }
 }
-async function unifiedLogin(interactive,autoOpen=false,separateWindow=false){
+async function unifiedLogin(interactive,autoOpen=false){
   if(signingIn || (restoring && !(interactive && state.platform==='web' && state.localWindowSSO)))return;
   const attempt=++loginGeneration;
   const explicitlyOut=signedOut()||state.signedOut===true;
   if(!interactive && explicitlyOut){render();return;}
   if(interactive)rememberSignOut(false); // A browser OAuth callback may reload the app before replying.
-  loginUsesTab=interactive && state.platform==='web' && !separateWindow;
   loginError='';signingIn=interactive;restoring=!interactive;render();
   try{
-    const checked=await call(interactive?'loginSSO':'resumeSSO',{separateWindow});
+    const checked=await call(interactive?'loginSSO':'resumeSSO');
     if(attempt!==loginGeneration)return;
     if(!signedOut() && checked?.ssoPending && !interactive){
       apply({...checked,connected:false});watchSchoolLogin(attempt);
     }else if(!signedOut() && checked?.connected && checked.user!=null && String(checked.user).trim()){
       apply({...checked,connected:true});rememberSignOut(false);
-    }else if(checked?.browserSetup){
-      apply({...checked,connected:false});
     }else{
       state.connected=false;
       loginError=interactive?'尚未完成学校登录，可以再次打开登录窗口。':'';

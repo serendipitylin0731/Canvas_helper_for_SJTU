@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 
-WINDOWS_HOST = "Canvas-Helper-1.4.4-Windows-x64.exe"
+WINDOWS_HOST = "Canvas-Helper-1.4.5-Windows-x64.exe"
 
 
 def is_wsl():

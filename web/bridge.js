@@ -1,16 +1,6 @@
 'use strict';
 (() => {
   const local = localStorage;
-  const tabKey = 'canvas-helper:oauth-window';
-  const completionKey = 'canvas-helper:oauth-complete';
-  // The school sends the authorization tab back after the server verifies its callback.
-  const returnedTab = sessionStorage.getItem(tabKey);
-  if (returnedTab) {
-    sessionStorage.removeItem(tabKey);
-    local.setItem(completionKey, returnedTab);
-    local.removeItem(completionKey);
-    window.close();
-  }
   let browserOwner='', submitting=false, oauthAvailable=false, localWindowSSO=false, authMode='';
   const isDesktop=!!document.querySelector('meta[name=canvas-desktop]');
   let account = '', connected = false, reminding = false, scanTimer, scanning=false;
@@ -152,73 +142,21 @@
   }
   function helperSSO(op,args={},owner=browserOwner){return rpc('webSSO'+op,{...args,user:owner});}
 
-  function openOAuthTab() {
-    const tab=window.open('about:blank','_blank');
-    if (!tab) return null;
-    try {
-      tab.opener=null;
-      const id=crypto.randomUUID();
-      tab.sessionStorage.setItem(tabKey,id);
-      tab.document.title='正在打开交大统一身份认证';
-      tab.document.body.textContent='正在连接学校认证服务…';
-      return {tab,id};
-    } catch (_) {
-      tab.close();
-      return null;
-    }
+  async function serverSSO(interactive) {
+    const result=await rpc(interactive?'loginSSO':'resumeSSO');
+    if (!result?.authUrl) return state(result);
+    const u=new URL(result.authUrl);
+    if(u.origin!=='https://oc.sjtu.edu.cn'||u.pathname!=='/login/oauth2/auth')throw Error('学校授权地址无效');
+    location.assign(u.href);
+    // The callback returns to this page. Leave the sign-in message visible during navigation.
+    return new Promise(()=>{});
   }
 
-  function waitForOAuth({tab,id},authUrl) {
-    return new Promise((resolve,reject)=>{
-      let timeout,watch,closedTimer;
-      function finish(error) {
-        window.removeEventListener('storage',completed);
-        clearInterval(watch);clearTimeout(timeout);clearTimeout(closedTimer);
-        tab.close();
-        if (error) reject(error); else resolve();
-      }
-      function completed(event) {
-        if (event.key===completionKey && event.newValue===id && event.storageArea===local) finish();
-      }
-      window.addEventListener('storage',completed);
-      timeout=setTimeout(()=>finish(Error('学校授权已超时，请重新登录。')),300000);
-      watch=setInterval(()=>{
-        // Give the callback's storage event time to arrive when the window closes itself.
-        if (tab.closed && !closedTimer) closedTimer=setTimeout(()=>finish(),400);
-      },400);
-      try {tab.location.replace(authUrl);} catch (error) {finish(error);}
-    });
-  }
-
-  async function serverSSO(interactive,openTab=false) {
-    const authorization=interactive && openTab ? openOAuthTab() : null;
-    try {
-      const result=await rpc(interactive?'loginSSO':'resumeSSO');
-      if (!result?.authUrl) return state(result);
-      const u=new URL(result.authUrl);
-      if(u.origin!=='https://oc.sjtu.edu.cn'||u.pathname!=='/login/oauth2/auth')throw Error('学校授权地址无效');
-      if (!authorization) {
-        location.assign(u.href);
-        // This page will navigate through the callback. Keep the sign-in UI in progress.
-        return new Promise(()=>{});
-      }
-      if (authorization.tab.closed) return state({...await rpc('state'),connected:false});
-      await waitForOAuth(authorization,u.href);
-      return state(await rpc('resumeSSO'));
-    } finally {
-      if (authorization && !authorization.tab.closed) authorization.tab.close();
-    }
-  }
-
-  async function connectSSO(interactive,{separateWindow=false}={}){
-    // The original tab consumes any authorization error and verifies the account.
-    if (returnedTab && !interactive) return state(await rpc('state'));
+  async function connectSSO(interactive){
     const connector=window.SchoolConnector;
-    // Reserve the authorization tab while the user gesture is still active.
-    if (!isDesktop && oauthAvailable && !separateWindow) {
-      const result=await serverSSO(interactive,true);startScan();return result;
-    }
-    if(!isDesktop && !separateWindow && (interactive || authMode!=='localWindow') && connector?.localOrigin && await connector.supportsSSO()){
+    const canReuseBrowser = !isDesktop && !oauthAvailable && authMode!=='localWindow' &&
+      (!interactive || !localWindowSSO) && connector?.localOrigin;
+    if(canReuseBrowser && await connector.supportsSSO()){
       const user=await connector.connectCanvas(interactive);
       if(!user){
         browserOwner='';
@@ -232,9 +170,6 @@
       }
       const bound=await helperSSO('Bind',{},user);browserOwner=user;
       const result=state(bound);startScan();return result;
-    }
-    if(interactive && !isDesktop && connector?.localOrigin && !separateWindow){
-      return {...state(await rpc('state')),connected:false,browserSetup:true};
     }
     const result=await serverSSO(interactive);
     if(result.connected && result.authMode==='localWindow'){
@@ -274,7 +209,7 @@
     return rpc(op,args);
   }
   async function operation(op,args) {
-    if(op==='resumeSSO'||op==='loginSSO')return connectSSO(op==='loginSSO',args);
+    if(op==='resumeSSO'||op==='loginSSO')return connectSSO(op==='loginSSO');
     if(['state','login','resumeLogin'].includes(op)){
       if(op==='login')browserOwner='';
       const value=state(await rpc(op,args));startScan();return value;

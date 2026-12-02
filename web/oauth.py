@@ -24,7 +24,7 @@ class CanvasOAuth:
         if not self.configured:
             raise ServiceError(
                 409,
-                "本机网页请安装配套交大登录扩展后重试；远程站点可由管理员开通 Canvas OAuth。",
+                "当前服务没有可用的学校认证入口。请在支持学校登录窗口的本机运行，或由管理员配置 Canvas OAuth。",
             )
         nonce = secrets.token_urlsafe(36)
         callback = origin + "/auth/canvas/callback" if origin else self.callback
