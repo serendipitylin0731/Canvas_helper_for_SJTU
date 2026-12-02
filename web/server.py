@@ -531,7 +531,9 @@ class Handler(BaseHTTPRequestHandler):
             ) and (app.desktop_academic or app.local_window):
                 if op in ("campusConnect","campusEvents") and not session.school.connected:
                     raise ServiceError(401,"请先连接当前学生账号")
-                if app.desktop_academic:
+                if op=="campusEvents" and app.desktop_academic:
+                    result = app.desktop_academic.handle(op,args,calendar_sso=bool(session.school.canvas_cookie))
+                elif app.desktop_academic:
                     result = app.desktop_academic.handle(op, args)
                 else:
                     result = app.local_window.academic(session, op, args)
@@ -562,6 +564,9 @@ class Handler(BaseHTTPRequestHandler):
                                 app.desktop_sso.clear()
                             if app.desktop_store:
                                 app.desktop_store.write("ai", "")
+                        if app.desktop_academic and op=="login" and app.desktop_store.read("owner")!=session.school.user:
+                            app.desktop_academic.clear()
+                            app.desktop_store.write("owner",session.school.user)
                         if app.desktop_store and op in ("login", "logout"):
                             app.desktop_store.write(
                                 "canvas", session.school.token or ""

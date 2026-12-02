@@ -415,3 +415,53 @@ class DesktopLogoutTests(TestCase):
             finally:
                 app.shutdown()
                 worker.join(2)
+
+
+class CampusCalendarSyncTests(TestCase):
+    def setUp(self):
+        self.service = academic.Academic(Store())
+        self.args = {"start": "2026-11-30"}
+        self.view = MagicMock()
+        self.view.get_current_url.return_value = academic.CAMPUS + "/ui/calendar"
+        cookie = SimpleCookie()
+        cookie["cal"] = "fixture"
+        cookie["cal"]["domain"] = "calendar.sjtu.edu.cn"
+        self.view.get_cookies.return_value = [cookie]
+        self.webview = MagicMock()
+        self.webview.create_window.return_value = self.view
+        self.stack = ExitStack()
+        self.addCleanup(self.stack.close)
+        self.stack.enter_context(patch.dict(sys.modules, {"webview": self.webview}))
+        self.present = self.stack.enter_context(patch.object(sso, "present_login"))
+
+    def test_first_sync_uses_shared_login_in_background_then_reuses_calendar(self):
+        def read(cookie, first):
+            if not cookie:
+                raise ServiceError(401, "请连接交我办日程")
+            self.assertEqual(cookie, "cal=fixture")
+            return [{"title": "讲座", "startTime": first + " 08:00"}]
+        with patch.object(academic, "campus_week", side_effect=read):
+            for date in ["2026-11-30", "2026-12-07"]:
+                result = self.service.handle("campusEvents", {"start": date}, calendar_sso=True)
+                self.assertEqual(result[0]["startTime"], date + " 08:00")
+        self.webview.create_window.assert_called_once()
+        self.assertTrue(self.webview.create_window.call_args.kwargs["hidden"])
+        self.assertFalse(self.webview.create_window.call_args.kwargs["focus"])
+        self.present.assert_not_called()
+        self.view.destroy.assert_called_once()
+
+    def test_expired_sso_leaves_challenge_for_explicit_login(self):
+        self.view.get_current_url.return_value = "https://jaccount.sjtu.edu.cn/jaccount/jalogin"
+        with self.assertRaises(ServiceError) as caught:
+            self.service.handle("campusEvents", self.args, calendar_sso=True)
+        self.assertEqual(caught.exception.status, 401)
+        self.view.get_cookies.assert_not_called()
+        self.present.assert_not_called()
+        self.assertEqual(self.service.calendar_cookie, "")
+
+    def test_token_only_and_network_outage_do_not_start_a_calendar_window(self):
+        with self.assertRaises(ServiceError):
+            self.service.handle("campusEvents", self.args)
+        with patch.object(academic, "campus_week", side_effect=ServiceError(502, "暂不可用")), self.assertRaises(ServiceError):
+            self.service.handle("campusEvents", self.args, calendar_sso=True)
+        self.webview.create_window.assert_not_called()

@@ -209,8 +209,8 @@ class LocalWindow:
             self._release_window(sign_in=True)
 
     def academic(self, session, op, args):
-        opens_window = op in ("academicLogin","campusConnect")
-        if opens_window and not self.windows.acquire(blocking=False):
+        opens_window = op in ("academicLogin","campusConnect","campusEvents")
+        if opens_window and not self.windows.acquire(timeout=15 if op=="campusEvents" else 0):
             raise ServiceError(409, "请先完成或关闭当前学校登录窗口。")
         try:
             with self.guard:
@@ -220,7 +220,10 @@ class LocalWindow:
                 if record.checking:
                     raise ServiceError(409, "正在核对学校账号，请稍后同步。")
                 generation = record.generation
-            result = record.academic.handle(op, args)
+            if op=="campusEvents":
+                result = record.academic.handle(op,args,calendar_sso=True)
+            else:
+                result = record.academic.handle(op,args)
             with self.guard:
                 if self.binding is not record or not record.verified or record.generation != generation:
                     raise ServiceError(401, "学校账号已更改，请重新登录。")

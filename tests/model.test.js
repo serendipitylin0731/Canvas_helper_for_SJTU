@@ -139,3 +139,28 @@ test('timeline clips intervals to 06–23 and reuses lanes after clashes',()=>{
   assert.deepEqual(blocks.map(b=>[b.start,b.end,b.columns,b.column]),[[480,580,2,0],[510,560,2,1],[1350,1380,1,0]]);
   assert.equal(other.length,2);
 });
+
+test('campus timetable yields to the official term; independent and older calendar entries are retained',()=>{
+  const mon='2026-09-14',wed=M.add(mon,2);
+  const terms={'2026-3':{start:mon,lessons:[{kcmc:'工程数学',kch:'MA101',xqj:3,zcd:'1周',jcs:'1-2'}]}};
+  const scheduled=M.eventsForWeek(terms,{},wed);
+  const row=(title,day,range,fields={})=>({title,startTime:day+' '+range[0],endTime:day+' '+range[1],...fields});
+  const slot=['08:00','09:40'];
+  const rows=M.campusEvents([
+    row('工程数学',wed,slot),row('工程数学',mon,slot),
+    row('旧排课名',mon,['14:10','15:10'],{calendarName:'本科课表'}),
+    row('旧课程代码项',wed,['14:10','15:10'],{courseCode:'MA101'}),
+    row('工程数学',wed,slot,{eventId:'meeting',calendarName:'会议'}),
+    row('工程数学答疑',wed,slot),row('全天开放',wed,slot,{allDay:true}),
+    row('不同教室',wed,slot,{location:'A'}),row('不同教室',wed,slot,{location:'B'}),
+    row('工程数学',wed,['20:35','21:00'],{calendarName:'个人日程'}),
+    row('工程数学',wed,['11:10','12:00'])
+  ],mon,M.add(mon,6));
+  const extra=M.campusExtras(rows,scheduled,terms,{});
+  assert.deepEqual(extra.map(e=>e.title),['工程数学','工程数学答疑','全天开放','不同教室','不同教室','工程数学']);
+  assert.equal(extra[0].kind,'other');assert.equal(extra.at(-1).startMinute,1235);
+  assert.deepEqual(M.campusExtras(rows,[],{'2025-3':{lessons:[]}},{}),rows);
+  assert.equal(M.campusExtras([{date:wed,startMinute:480,endMinute:580,title:'工程数学'}],scheduled,terms,{}).length,0);
+  const empty={'2026-3':{start:mon,lessons:[]}};
+  assert.equal(M.campusExtras([rows[2]],[],empty,{}).length,0);
+});

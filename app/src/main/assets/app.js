@@ -15,6 +15,7 @@ let courses=[], cache=new Map(), sharedFiles=[];
 let filePreload={seen:new Set(),queue:[]};
 let courseRequest=0;
 let pageReaders=[],academicViews=[];
+let campusForeground=null,campusReads=new Map();
 let scheduleRevision=0,gradeRevision=0;
 let restoring=false, signingIn=false, loginError='';
 let loginPoll;
@@ -98,7 +99,7 @@ function resetAcademic(){
 }
 function apply(s){
   if(String(state.user||'')!==String(s.user||'')){
-    resetAcademic();cache=new Map();filePreload={seen:new Set(),queue:[]};courses=[];sharedFiles=[];previewChat=null;
+    resetAcademic();campusReads=new Map();cache=new Map();filePreload={seen:new Set(),queue:[]};courses=[];sharedFiles=[];previewChat=null;
     if(state.user){assistant?.hide();stack=[{page:'home'}];incomingRoute='';}
   }
   state={...s,supportsSSO:s.supportsSSO??state.supportsSSO,platform:s.platform??state.platform};
@@ -121,7 +122,11 @@ window.addEventListener?.('storage',e=>{
   }
 });
 let activityVisible=true;
-function updateMotion(){document.documentElement.classList.toggle('background-paused',!activityVisible||document.hidden);}
+function updateMotion(){
+  document.documentElement.classList.toggle('background-paused',!activityVisible||document.hidden);
+  if(activityVisible&&!document.hidden)campusForeground?.();
+}
+setInterval(()=>{if(activityVisible&&!document.hidden)campusForeground?.();},60000);
 window.appVisibility=visible=>{activityVisible=visible;updateMotion();};
 document.addEventListener('visibilitychange',updateMotion);
 function go(page,props={}){stack.push({page,...props});render();}
@@ -249,7 +254,7 @@ function workspaceHeader(route){
   label.setAttribute('aria-current','page');trail.append(label);topBar.append(trail);
 }
 function render(){
-  version++;pageReaders=[];academicViews=[];const r=current();main.replaceChildren();topBar.replaceChildren();nav.replaceChildren();window.scrollTo(0,0);
+  version++;pageReaders=[];academicViews=[];campusForeground=null;const r=current();main.replaceChildren();topBar.replaceChildren();nav.replaceChildren();window.scrollTo(0,0);
   if(webWorkspace)workspaceHeader(r);
   else if(stack.length>1){const b=button('',()=>window.back(),'back');b.append(icon('back'),el('span','','返回'));topBar.append(b);}
   else {const brand=el('div','brand'),mark=el('span','brand-mark');mark.append(icon('book'));brand.append(mark,el('span','','Canvas Helper'));topBar.append(brand);}
@@ -908,7 +913,9 @@ function lessonIdentity(e){return JSON.stringify([e.id,e.course,e.url,e.section,
 function agendaCard(event,time){
   const card=button('',()=>go('lesson',{event}),'agenda-card');
   card.dataset.lesson=lessonIdentity(event);
-  card.title=[event.title,event.date,time,event.room,event.teacher].filter(Boolean).join('，');
+  const course=Array.isArray(event.periods)||event.kind==='course';
+  card.classList.add(course?'agenda-course':'agenda-general');
+  card.title=[course?'课程':'普通日程',event.title,event.date,time,event.room,event.teacher].filter(Boolean).join('，');
   card.setAttribute('aria-label',card.title);
   card.append(el('strong','',event.title),el('span','event-time',time));
   if(event.room||event.teacher)card.append(el('small','event-place',[event.room,event.teacher].filter(Boolean).join(' · ')));
@@ -920,6 +927,10 @@ function timeline(host,date,week,events,selectDay){
     const key=M.add(first,i),day=M.dayTimeline(events.filter(e=>e.date===key));
     return {...day,key,lanes:day.blocks.reduce((n,b)=>Math.max(n,b.columns),1)};
   });
+  if(events.length){
+    const key=el('div','agenda-legend');
+    key.append(el('span','agenda-course','课程'),el('span','agenda-general','普通日程'));host.append(key);
+  }
   const view=el('div','agenda-scroll'),grid=el('div','agenda-grid');
   view.tabIndex=0;view.setAttribute('role','region');view.setAttribute('aria-label',week?'一周日程时间线':'当日时间线');
   grid.style.gridTemplateColumns='var(--clock-gutter) '+days.map(d=>'minmax(0,'+d.lanes+'fr)').join(' ');
@@ -1009,38 +1020,64 @@ function calendarControls(host,date,home){
   if(!home)tools.append(button('同步教务课表',()=>syncPortal('schedule'),'text-btn'));
   if(!state.connected)return;
   const first=M.monday(date),owner=state.user;
-  const buttonSync=button('同步交我办日程',()=>sync(true),'text-btn');
+  const automatic=state.platform!=='web'||state.authMode==='localWindow';
+  const label=automatic?'同步交我办日程':'导入交我办日程';
+  const buttonSync=button(label,()=>automatic?sync(true):importCampusWeek(owner,first,storeWeek),'text-btn');
   tools.append(button('添加日程',()=>editEvent(date),'text-btn'),buttonSync);
   if(home&&state.platform==='android'){
     tools.append(button('思源码',async()=>{if(!await call('campusShortcut',{action:'unicode'}))toast('已打开交我办，请点「思源码」');},'text-btn'));
   }
   if(home&&(state.platform==='android'||matchMedia('(pointer:coarse)').matches))tools.append(button('扫一扫',scanPicture,'text-btn'));
-  let attempt=0;
+  let pending=null,lastAttempt=0,needsLogin=false;
   function storeWeek(start,rows){
     const entries=M.campusEvents(rows,start,M.add(start,6)),weeks=stored('campusWeeks',{}),previous=weeks[start];
-    const changed=JSON.stringify(previous||[])!==JSON.stringify(entries);
+    if(JSON.stringify(previous)===JSON.stringify(entries))return false;
     weeks[start]=entries;save('campusWeeks',weeks);
-    for(const paint of academicViews)paint();return changed;
+    return academicViews.map(paint=>paint()).some(Boolean);
   }
-  async function sync(manual){
-    if(manual&&state.platform==='web'&&state.authMode!=='localWindow'){
-      await importCampusWeek(owner,first,storeWeek);return false;
+  function sync(manual){
+    if(pending)return pending;
+    const reads=campusReads;
+    const connect=manual&&needsLogin;
+    let read=connect?call('campusConnect',{start:first}):reads.get(first);
+    if(!read){
+      read=call('campusEvents',{start:first}).finally(()=>reads.delete(first));
+      reads.set(first,read);
     }
-    const id=++attempt;buttonSync.disabled=true;buttonSync.textContent='正在读取日程…';
-    try{
-      let rows;
-      try{rows=await call('campusEvents',{start:first});}
-      catch(error){if(!manual)throw error;rows=await call('campusConnect',{start:first});}
-      if(!buttonSync.isConnected||owner!==state.user||id!==attempt)return false;
-      if(!Array.isArray(rows))throw Error('日程连接已取消');
-      save('campusLinked',true);
-      const change=storeWeek(first,rows);if(manual)toast(change?'交我办日程已更新':'交我办日程已经是最新版');
-      return change;
-    }finally{if(id===attempt){buttonSync.disabled=false;buttonSync.textContent='同步交我办日程';}}
+    lastAttempt=Date.now();
+    buttonSync.disabled=true;buttonSync.textContent='正在同步交我办日程…';
+    const active=()=>buttonSync.isConnected&&state.user===owner&&reads===campusReads;
+    pending=(async()=>{
+      try{
+        let rows;
+        try{rows=await read;}
+        catch(error){
+          if(!active())return false;
+          if(!manual||connect||!/登录|认证|连接交我办/.test(error.message))throw error;
+          rows=await call('campusConnect',{start:first});
+        }
+        if(!active())return false;
+        if(!Array.isArray(rows))throw Error('日程连接已取消');
+        const changed=storeWeek(first,rows);
+        needsLogin=false;buttonSync.textContent=label;buttonSync.removeAttribute('title');
+        if(manual)toast(changed?'交我办日程已更新':'交我办日程已经是最新版');
+        return changed;
+      }catch(error){
+        if(!active())return false;
+        needsLogin=/登录|认证|连接交我办/.test(error.message);
+        buttonSync.textContent=needsLogin?'登录交我办日程':'重试同步交我办日程';buttonSync.title=error.message;
+        throw error;
+      }finally{pending=null;buttonSync.disabled=false;}
+    })();
+    return pending;
   }
-  const connected=()=>stored('campusLinked',false) && !(state.platform==='web'&&state.authMode!=='localWindow');
-  pageReaders.push(()=>connected()?sync(false):false);
-  if(connected())sync(false).catch(()=>{buttonSync.textContent='重新连接交我办日程';});
+  if(automatic){
+    pageReaders.push(()=>sync(false));
+    campusForeground=()=>{
+      if(Date.now()-lastAttempt>=5*60000)sync(false).catch(()=>{});
+    };
+    sync(false).catch(()=>{});
+  }
 }
 async function importCampusWeek(owner,first,onImport){
   const response=await fetch('/web/campus-export.js');
@@ -1098,9 +1135,11 @@ function lessonSection(host,date,week,schedulePage=false,selectDay){
   const zone=el('div');host.append(zone);
   let remote=[],problem='',sequence=0;
   const paint=()=>updateSection(zone,content=>{
-    const local=M.eventsForWeek(stored('terms',{}),stored('anchors',{}),date);
+    const terms=stored('terms',{}),anchors=stored('anchors',{});
+    const local=M.eventsForWeek(terms,anchors,date);
     const first=M.monday(date),last=M.add(first,6);
-    const extras=[...personalEvents(),...(stored('campusWeeks',{})[first]||[])];
+    const campus=M.campusExtras(stored('campusWeeks',{})[first]||[],local,terms,anchors);
+    const extras=[...personalEvents(),...campus];
     const all=[...local,...remote,...extras].filter(x=>week?(x.date>=first&&x.date<=last):x.date===date).sort((a,b)=>a.date.localeCompare(b.date)||a.sort-b.sort);
     if(!all.length && schedulePage){
       const linked=stored('scheduleAt','');
@@ -1108,7 +1147,6 @@ function lessonSection(host,date,week,schedulePage=false,selectDay){
     }
     timeline(content,date,week,all,selectDay);
     if(problem)content.append(el('p','half-note','Canvas 课程日历读取失败 · '+problem));
-    const terms=stored('terms',{}),anchors=stored('anchors',{});
     if(Object.keys(terms).some(k=>terms[k].lessons.length && !(anchors[k]||terms[k].start||M.starts[k])))
       content.append(button('有学期缺少第一周日期，点击补全',()=>go('anchors'),'text-btn'));
     if(schedulePage && stored('scheduleAt','')){
@@ -1131,6 +1169,13 @@ function lessonSection(host,date,week,schedulePage=false,selectDay){
     }
   }
   if(state.connected){pageReaders.push(store=>readCalendar(store,true));readCalendar(cache,false);}
+  const cachedTerms=stored('terms',{});
+  const missing=M.termsForDates(date,week,cachedTerms,stored('anchors',{})).filter(k=>!cachedTerms[k]);
+  if(missing.length&&(academicActive||stored('scheduleAt',''))){
+    const revision=scheduleRevision,epoch=portalEpoch;
+    const active=()=>ticket===version&&epoch===portalEpoch&&revision===scheduleRevision&&!syncing;
+    readSchoolTerms(missing,active).then(()=>{if(ticket===version)paint();}).catch(()=>{});
+  }
   schoolReader(async active=>{
     const keys=M.termsForDates(date,week,stored('terms',{}),stored('anchors',{}));
     await readSchoolTerms(keys,active);

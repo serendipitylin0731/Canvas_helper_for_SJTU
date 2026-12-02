@@ -9,6 +9,8 @@
   --school-red: #c8161e;
   --accent: var(--school-red);
   --accent-bg: #faeded;
+  --agenda-blue: #316d9e;
+  --agenda-blue-bg: #eaf2f9;
   --calm: #555555;
   --calm-bg: #f1f1f1;
   --amber: #775021;
@@ -30,6 +32,8 @@
   --line: #373737;
   --accent: #ff656b;
   --accent-bg: #382224;
+  --agenda-blue: #81b9e7;
+  --agenda-blue-bg: #21303c;
   --calm: #c4c4c4;
   --calm-bg: #2a2a2a;
   --amber: #e5bc82;
@@ -127,8 +131,12 @@ button.agenda-week-head { border-inline-end: 1px solid var(--line); }
 .agenda-week-head time { font-variant-numeric: tabular-nums; }
 .agenda-week-head[aria-current=date] { color: var(--accent); box-shadow: inset 0 2px var(--school-red); }
 .agenda-other { display: grid; align-content: start; gap: 3px; min-width: 0; padding: 3px; border: solid var(--line); border-width: 0 1px 1px 0; }
-.agenda-card { text-align: start; color: var(--ink); background: var(--accent-bg); border-radius: 4px; font-size: .8125rem; }
-.agenda-other .agenda-card { display: grid; gap: 2px; padding: 5px; }
+.agenda-course { --event-accent: var(--accent); --event-bg: var(--accent-bg); }
+.agenda-general { --event-accent: var(--agenda-blue); --event-bg: var(--agenda-blue-bg); }
+.agenda-legend { display: flex; gap: 1rem; align-items: center; margin: .6rem 0; color: var(--secondary); font-size: .75rem; }
+.agenda-legend span::before { content: ""; display: inline-block; width: .6rem; height: .6rem; margin-inline-end: .3rem; border-radius: 2px; background: var(--event-accent); }
+.agenda-card { text-align: start; color: var(--ink); background: var(--event-bg); border-radius: 4px; font-size: .8125rem; }
+.agenda-other .agenda-card { border-inline-start: 3px solid var(--event-accent); display: grid; gap: 2px; padding: 5px; }
 .agenda-clock, .day-tracks { height: calc(17 * var(--hour-height)); margin-block-start: .65rem; }
 .day-hour, .event-time {
   white-space: nowrap;
@@ -170,7 +178,7 @@ button.agenda-week-head { border-inline-end: 1px solid var(--line); }
   height: var(--interval-height);
   width: 3px;
   min-height: 1px;
-  background: var(--school-red);
+  background: var(--event-accent);
 }
 .day-event strong, .day-event .event-place { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .event-time { font-size: .75rem; color: var(--ink); }

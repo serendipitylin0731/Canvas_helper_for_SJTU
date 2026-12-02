@@ -48,7 +48,7 @@ const Model = (() => {
     ['2026-05-01','2026-05-05'],['2026-06-19','2026-06-21'],['2026-09-25','2026-09-27'],['2026-10-01','2026-10-07']];
   const substitutions={'2026-01-04':'2026-01-02','2026-05-09':'2026-05-04',
     '2026-09-20':'2026-10-02','2026-10-10':'2026-10-06'};
-  function termsForDates(date,week,terms,anchors){
+  function termsForDates(date,week,terms,anchors,scheduled=eventsForWeek(terms,anchors,date)){
     const first=week?monday(date):date,year=Number(first.slice(0,4));
     const calendar=[];
     for(let y=year-2;y<=year+1;y++){
@@ -64,7 +64,7 @@ const Model = (() => {
       keys.add(calendar.find(term=>term.start<=teaching).key);
     }
     // Overlapping teaching calendars can both contribute to the displayed dates.
-    for(const lesson of eventsForWeek(terms,anchors,date)){
+    for(const lesson of scheduled){
       if(week||lesson.date===date)keys.add(termKey(lesson.term));
     }
     return [...keys].filter(Boolean);
@@ -148,6 +148,41 @@ const Model = (() => {
     }
     finish();return {blocks,other};
   }
+  const courseKey=value=>String(value||'').normalize('NFKC').toLowerCase().replace(/\s+/g,'');
+  const courseTag=/^[【\[](课程|课表|上课)[】\]]\s*/u;
+  function campusKind(row){
+    const labels=[row.calendarName,row.sourceName,row.eventType,row.src].map(courseKey);
+    if(/^[【\[](考试|会议|讲座|活动|预约)[】\]]/.test(row.title||'')||labels.some(t=>/考试|会议|活动|讲座|预约|个人|exam|meeting|appointment/.test(t)))return 'other';
+    if(labels.some(t=>/^(?:(?:我的|本学期|本科生?|研究生|教务|教学)?(?:课程表?|课表|课程日历|课程日程|课程安排|教学安排|上课)|course|class|timetable)$/.test(t))||courseTag.test(row.title||''))return 'course';
+    return '';
+  }
+  // A term with a downloaded timetable (even an empty one) can settle cancellations and moved lessons.
+  // Older cached calendar rows only carry a title and time. Match those conservatively.
+  function campusExtras(rows,lessons,terms,anchors){
+    const days=new Map();
+    return rows.filter(event=>{
+      if(event.kind==='other')return true;
+      if(!days.has(event.date)){
+        const keys=termsForDates(event.date,false,terms,anchors,lessons);
+        const records=keys.map(key=>terms[key]).filter(record=>Array.isArray(record?.lessons));
+        const titles=new Set(),codes=new Set();
+        for(const record of records)for(const r of record.lessons){
+          if(r.kcmc)titles.add(courseKey(r.kcmc));
+          if(r.kch)codes.add(courseKey(r.kch));
+          if(r.jxbmc)codes.add(courseKey(r.jxbmc));
+        }
+        days.set(event.date,{available:records.length>0,titles,codes,
+          today:new Set(lessons.filter(e=>e.date===event.date).map(e=>courseKey(e.title)))});
+      }
+      const day=days.get(event.date);
+      if(!day.available)return true;
+      if(event.kind==='course'||(event.courseCode&&day.codes.has(courseKey(event.courseCode))))return false;
+      if(!Number.isFinite(event.startMinute))return true;
+      const title=courseKey(event.title).replace(/(?:[-·,，]?)第[0-9、,至~–-]+节$/,'');
+      const named=day.titles.has(title);
+      return !(day.today.has(title)||day.codes.has(title)||(named&&bell.some(slot=>slot?.[0]===event.startMinute)));
+    });
+  }
   function campusEvents(rows,from,to){
     const items=[],seen=new Set();
     for(const r of rows){
@@ -158,12 +193,13 @@ const Model = (() => {
         const allDay=r.allDay===true||r.allDay===1||r.allDay==='true'||r.allDay==='1';
         const begin=date===first?minutes(start.slice(11,16)):0,finish=date===last?minutes(end.slice(11,16)):1440;
         if(date>first&&date===last&&finish===0)continue;
-        const id='campus/'+[r.calendarId||'',r.eventId||r.title,start,date].join('/');
+        const fallback=JSON.stringify([r.title||r.titleEn,end,r.location||r.locationEn]);
+        const id='campus/'+[r.calendarId??'',r.eventId??fallback,start,date].join('/');
         if(seen.has(id))continue;seen.add(id);
         const timed=!allDay&&begin!=null;
         const endMinute=timed&&finish>begin?finish:null;
         items.push({id,date,title:r.title||r.titleEn||'交我办日程',room:r.location||r.locationEn||'',source:'交我办日程',
-          startMinute:timed?begin:null,endMinute,time:timed?clockLabel(begin)+(endMinute!=null?'–'+clockLabel(endMinute):''):'全天',sort:begin||0});
+          kind:campusKind(r),courseCode:r.courseCode||r.kch||'',startMinute:timed?begin:null,endMinute,time:timed?clockLabel(begin)+(endMinute!=null?'–'+clockLabel(endMinute):''):'全天',sort:begin||0});
       }
     }
     return items;
@@ -216,6 +252,6 @@ const Model = (() => {
       title:row.assignment?.name||row.title||'控制面板事项',due:row.assignment?.due_at||row.due_at||row.assignment?.lock_at||row.lock_at||null}))
       .sort((a,b)=>(Date.parse(a.due)||Infinity)-(Date.parse(b.due)||Infinity)||compareNames(a.title,b.title));
   }
-  return {dayTimeline,minutes,clockLabel,campusEvents,dateKey,add,monday,weekday,starts,termKey,termName,weeks,due,eventsForWeek,termsForDates,distinct,courseFolder,todoRows,dateFmt,assignmentScore,assignmentListPath,assignmentStatus,deadline,compareNames,byName};
+  return {dayTimeline,minutes,clockLabel,campusEvents,campusExtras,dateKey,add,monday,weekday,starts,termKey,termName,weeks,due,eventsForWeek,termsForDates,distinct,courseFolder,todoRows,dateFmt,assignmentScore,assignmentListPath,assignmentStatus,deadline,compareNames,byName};
 })();
 if(typeof module!=='undefined')module.exports=Model;

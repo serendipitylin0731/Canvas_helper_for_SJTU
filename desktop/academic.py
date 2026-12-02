@@ -121,12 +121,14 @@ def campus_week(cookie, start):
     if not cookie: raise ServiceError(401,"请先连接交我办日程")
     with school.call_http(school.opener(),CAMPUS+"/api/event/list?"+query,
             headers={"Cookie":cookie,"Accept":"application/json","Referer":CAMPUS+"/ui/calendar"},timeout=12) as resp:
+        if resp.status>=500 or resp.status==429:
+            raise ServiceError(502,"交我办日历暂时不可用")
         if resp.status!=200 or "json" not in resp.headers.get("Content-Type",""):
             raise ServiceError(401,"交我办日历登录已过期，请重新连接")
         data=school.read_json(resp)
     if not data.get("success") or not isinstance(data.get("data",{}).get("events"),list):
         raise ServiceError(502,"交我办没有返回日程列表")
-    return select(data["data"]["events"],"eventId calendarId title titleEn startTime endTime allDay location locationEn".split())
+    return select(data["data"]["events"],"eventId calendarId title titleEn startTime endTime allDay location locationEn calendarName sourceName eventType src courseCode kch".split())
 
 
 class Academic:
@@ -137,6 +139,7 @@ class Academic:
         self.expected_students = set()
         self.cancelled = cancelled
         self.calendar_cookie = ""
+        self.calendar_reads = threading.Lock()
 
     def clear(self):
         with self.lock:
@@ -145,7 +148,7 @@ class Academic:
             self.calendar_cookie = ""
             self.store.write("academic", "")
 
-    def sign_in(self, calendar_start=None):
+    def sign_in(self, calendar_start=None, *, interactive=True):
         import webview
         from .sso import present_login, scoped_cookie
 
@@ -159,20 +162,26 @@ class Academic:
             CAMPUS+"/ui/calendar" if calendar_start else SITE + "/jaccountlogin",
             width=900,
             height=740,
-            on_top=True,
+            hidden=not interactive,
+            focus=interactive,
+            on_top=interactive,
         )
         window.events.closed += closed.set
         try:
-            present_login(window)
+            if interactive:
+                present_login(window)
             last_cookie = None
             last_try = 0
-            for _ in range(300):
-                if closed.wait(1):
+            deadline=time.monotonic()+(300 if interactive else 12)
+            while time.monotonic()<deadline:
+                if closed.wait(0.35):
                     return False
                 with self.lock:
                     if generation != self.epoch:
                         return False
                 location = urlsplit(window.get_current_url() or "")
+                if not interactive and location.hostname=="jaccount.sjtu.edu.cn" and location.path.rstrip("/")=="/jaccount/jalogin":
+                    break
                 domain="calendar.sjtu.edu.cn" if calendar_start else "i.sjtu.edu.cn"
                 if location.scheme != "https" or location.netloc != domain:
                     continue
@@ -205,14 +214,33 @@ class Academic:
                         return False
                     self.store.write("academic", cookie)
                 return True
+            if calendar_start:
+                raise ServiceError(401, "交我办日历需要重新登录")
             raise ServiceError(408, "教务登录超时，可重新打开登录窗口。")
         finally:
             if not closed.is_set():
                 window.destroy()
 
-    def handle(self, op, args):
+    def calendar_events(self, start, allow_sso):
+        generation = self.epoch
+        def check_owner():
+            if self.epoch != generation or (self.cancelled and self.cancelled.is_set()):
+                raise ServiceError(409, "学校账号已更改")
+        with self.calendar_reads:
+            check_owner()
+            try:
+                rows = campus_week(self.calendar_cookie, start)
+            except ServiceError as error:
+                if error.status != 401 or not allow_sso:
+                    raise
+                check_owner()
+                rows = self.sign_in(start, interactive=False)
+            check_owner()
+            return rows
+
+    def handle(self, op, args, *, calendar_sso=False):
         if op=="campusEvents":
-            return campus_week(self.calendar_cookie,args.get("start"))
+            return self.calendar_events(args.get("start"),calendar_sso)
         if op=="campusConnect":
             return self.sign_in(args["start"])
         if op == "academicLogin":

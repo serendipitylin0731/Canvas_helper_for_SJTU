@@ -12,7 +12,7 @@
     const response=await fetch('/api/event/list?'+query,{credentials:'same-origin'});
     const data=await response.json();
     if(!response.ok||!data.success||!Array.isArray(data.data?.events))throw Error('请先在交大日历中完成登录。');
-    const rows=data.data.events.map(({eventId,calendarId,title,titleEn,startTime,endTime,allDay,location,locationEn})=>({eventId,calendarId,title,titleEn,startTime,endTime,allDay,location,locationEn}));
+    const rows=data.data.events.map(({eventId,calendarId,title,titleEn,startTime,endTime,allDay,location,locationEn,calendarName,sourceName,eventType,src,courseCode,kch})=>({eventId,calendarId,title,titleEn,startTime,endTime,allDay,location,locationEn,calendarName,sourceName,eventType,src,courseCode,kch}));
     const file=new Blob([JSON.stringify({format:'sjtu-calendar-week-1',first,rows})],{type:'application/json'});
     const a=document.createElement('a');a.download='交我办日程-'+first+'.json';a.href=URL.createObjectURL(file);a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   }catch(e){alert(e.message||'无法读取交大日历');}

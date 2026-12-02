@@ -30,6 +30,7 @@ public final class MainActivity extends Activity {
     private volatile boolean ready;
     private volatile boolean verified;
     private CanvasSignIn signIn;
+    private CampusCalendarSession campusSession;
     private volatile boolean signingOut;
     private boolean visible;
     private final Object accountLock=new Object();
@@ -44,13 +45,14 @@ public final class MainActivity extends Activity {
         Screen.theme(this);
         super.onCreate(saved);
         frame=new FrameLayout(this);
+        campusSession=new CampusCalendarSession(frame);
         setContentView(frame);
         initWeb();
         incoming(getIntent());
         ReminderJob.schedule(this);
     }
     private void initWeb(){
-        verified=false;
+        verified=false;campusSession.cancel();
         if(signIn!=null){signIn.close();signIn=null;}
         web=new WebView(this);
         PhotoPicker.install(this,web);
@@ -217,9 +219,38 @@ public final class MainActivity extends Activity {
                         });return;
                     }
                     case "campusEvents":{
-                        if(!verified||!Vault.prefs(MainActivity.this).getString("user","").equals(Vault.prefs(MainActivity.this).getString("calendarOwner","-")))
-                            throw new IOException("请先连接当前账号的交我办日程");
-                        result=CampusCalendar.events(a.getString("start"));break;
+                        String start=a.getString("start");
+                        var prefs=Vault.prefs(MainActivity.this);
+                        String student=prefs.getString("user","");
+                        int epoch=academicEpoch.get();
+                        java.util.function.BooleanSupplier active=()->verified&&!signingOut&&owner==web&&!isDestroyed()
+                            &&epoch==academicEpoch.get()&&!student.isEmpty()&&student.equals(prefs.getString("user",""));
+                        if(!active.getAsBoolean())throw new IOException("请先登录当前学生账号");
+                        boolean bound=student.equals(prefs.getString("calendarOwner",""));
+                        if(bound){
+                            try{
+                                result=CampusCalendar.events(start);
+                                if(!active.getAsBoolean())throw new IOException("学校账号已切换");
+                                break;
+                            }catch(CampusCalendar.LoginRequired expired){ /* Resume the calendar through its own SSO entry. */ }
+                        }
+                        if(!"sso".equals(prefs.getString("canvasMode","")))throw new CampusCalendar.LoginRequired();
+                        runOnUiThread(()->{
+                            if(!active.getAsBoolean()){reply(call,null,new IOException("学校账号已切换"));return;}
+                            campusSession.resume().whenCompleteAsync((unused,error)->{
+                                try{
+                                    if(error!=null)throw new CampusCalendar.LoginRequired();
+                                    if(!active.getAsBoolean())throw new IOException("学校账号已切换");
+                                    JSONArray rows=CampusCalendar.events(start);
+                                    synchronized(accountLock){
+                                        if(!active.getAsBoolean())throw new IOException("学校账号已切换");
+                                        prefs.edit().putString("calendarOwner",student).apply();
+                                    }
+                                    reply(call,rows,null);
+                                }catch(Exception failure){reply(call,null,failure);}
+                            },io);
+                        });
+                        return;
                     }
                     case "aiConfig": result=AiClient.config(MainActivity.this);break;
                     case "aiConfigure": result=AiClient.configure(MainActivity.this,a);break;
@@ -281,7 +312,7 @@ public final class MainActivity extends Activity {
                         if(previews!=null)for(File file:previews)file.delete();
                         runOnUiThread(()->{
                             if(signIn!=null){signIn.close();signIn=null;}
-                            web.clearCache(true);
+                            campusSession.cancel();web.clearCache(true);
                             WebStorage.getInstance().deleteAllData();
                             CookieManager.getInstance().removeAllCookies(ok->{CookieManager.getInstance().flush();signingOut=false;reply(call,true,null);});
                         });
@@ -454,5 +485,5 @@ public final class MainActivity extends Activity {
     @Override protected void onResume(){super.onResume();visible=true;pageVisibility();}
     @Override protected void onPause(){visible=false;pageVisibility();super.onPause();}
     @Override public void onBackPressed(){if(signIn!=null && signIn.back())return;if(web==null){finish();return;}web.evaluateJavascript("window.back && window.back()",r->{if(!"true".equals(r))finish();});}
-    @Override protected void onDestroy(){ready=false;if(signIn!=null){signIn.close();signIn=null;}if(web!=null){web.removeJavascriptInterface("Device");web.destroy();web=null;}io.shutdown();super.onDestroy();}
+    @Override protected void onDestroy(){ready=false;campusSession.cancel();if(signIn!=null){signIn.close();signIn=null;}if(web!=null){web.removeJavascriptInterface("Device");web.destroy();web=null;}io.shutdown();super.onDestroy();}
 }

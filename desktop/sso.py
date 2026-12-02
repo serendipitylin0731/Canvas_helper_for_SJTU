@@ -294,7 +294,9 @@ class Login:
             ) = user, cookie, True
             self.academic.store.write("owner", user)
             if old_user != user:
-                self.academic.calendar_cookie = ""
+                with self.academic.lock:
+                    self.academic.epoch += 1
+                    self.academic.calendar_cookie = ""
             self.academic.expected_students = student_numbers(profile)
             if teaching_cookie or old_user != user:
                 self.academic.store.write("academic", teaching_cookie)
