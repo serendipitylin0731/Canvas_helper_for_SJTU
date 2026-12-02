@@ -24,7 +24,7 @@ Windows 也可使用 `py -3 -m web.server`。默认地址为 `http://127.0.0.1:8
 
 **本机网页登录**　在 Windows x64 或带 Windows 互操作的 WSL 中，点击「用 jAccount 登录」会把学校官方认证窗口置于浏览器前方。再次点击登录会唤起已打开的认证窗口。完成认证后，窗口会隐藏，原网页显示「正在登录」，并在 Canvas 与教务连接后进入工作台。浏览器无需安装扩展。等待认证时可以切回学校窗口或取消登录。Windows 可直接运行 `Canvas-Helper-1.5.14-Windows-x64.exe --serve-web --port 13333`。配置了 GTK/WebKit 的 Linux 图形桌面也可以使用学校窗口。
 
-**线上下载页**　服务器以 `--public-origin https://站点地址 --downloads-only` 运行。首页同时提供 Windows x64 程序和 Android APK 的下载链接。
+**线上下载页**　服务器以 `--public-origin https://站点地址 --downloads-only` 运行。首页提供 Windows x64 和 Android APK 下载。校园网 HTTP 入口使用 Nginx 的 80 端口，直接提供下载页和 `/srv/canvas-helper-downloads/v版本号/` 中的安装包。配置此入口时，请用下载页配置替换原有的 HTTPS 跳转规则。[Nginx 配置](deploy/nginx/downloads-http.conf) · [GitHub HTTPS 下载页](https://github.com/serendipitylin0731/Canvas_helper_for_SJTU/releases/latest)
 
 ## 课程 AI 助教
 
