@@ -226,7 +226,30 @@
     }
     return rpc(op,args);
   }
+  async function desktopFiles(op,args) {
+    const owner=String(args.user);
+    if(!isDesktop || !connected || account!==owner || !/^[1-9]\d*$/.test(owner) || !/^[1-9]\d*$/.test(String(args.course)))throw Error('请重新打开当前账号的课程');
+    const folder='/api/local-courses/'+owner+'/'+args.course;
+    if(op==='localCourseFiles')return response(await fetch(folder,{cache:'no-store'}));
+    if(op==='localCourseFile'){
+      const source=folder+'/files/'+encodeURIComponent(args.name);
+      await window.WebPreview.open(op,{name:args.name,size:args.size,mime:args.mime,localSource:source},args);
+      return true;
+    }
+    const files=await chooseFiles(), failures=[];
+    let added=0, existing=0;
+    for(const file of files){
+      if(!connected||account!==owner)throw Error('账号已更改，导入已停止');
+      try{
+        const result=await response(await fetch(folder+'/files/'+encodeURIComponent(file.name),{
+          method:'POST',headers:{...headers,'Content-Type':'application/octet-stream'},body:file}));
+        if(result.added)added++;else existing++;
+      }catch(error){failures.push(file.name+' · '+error.message);}
+    }
+    return {added,existing,failures};
+  }
   async function operation(op,args) {
+    if(['localCourseFiles','localCourseFile','localCourseImport'].includes(op))return desktopFiles(op,args);
     if(direct){
       if(op==='state')return state(direct.state());
       if(op==='checkSchools'){

@@ -17,7 +17,7 @@ import threading
 import time
 from urllib.parse import parse_qs, urlsplit
 
-from . import VERSION, school
+from . import ANDROID_VERSION, VERSION, school
 from .oauth import CanvasOAuth
 from . import browser_school
 from .ai import Gateway, SCHOOL_API, ServiceError, config_values
@@ -32,6 +32,7 @@ WEB_FILES = {
     "school-export.js",
     "campus-export.js",
     "layout.css",
+    "download.css",
     "direct-school.js",
     "portal-connector.js",
     "notify-worker.js",
@@ -123,6 +124,8 @@ class App(ThreadingHTTPServer):
         self.sessions = {}
         self.session_lock = threading.RLock()
         self.public = public.rstrip("/")
+        self.downloads_only = False
+        self.course_files = None
         self.desktop_store = desktop_store
         self.desktop_academic = None
         self.desktop_sso = None
@@ -168,11 +171,16 @@ class App(ThreadingHTTPServer):
             session.close()
 
 
-RELEASE_ASSET = f"https://github.com/serendipitylin0731/Canvas_helper_for_SJTU/releases/download/v{VERSION}/Canvas-Helper-{VERSION}"
+def release_asset(version, suffix):
+    return f"https://github.com/serendipitylin0731/Canvas_helper_for_SJTU/releases/download/v{version}/Canvas-Helper-{version}{suffix}"
+
+
+WINDOWS_ASSET = release_asset(VERSION, "-Windows-x64.exe")
+ANDROID_ASSET = release_asset(ANDROID_VERSION, ".apk")
 CLIENT_DOWNLOADS = f"""<nav class="client-downloads" aria-label="客户端下载">
   <span>下载客户端</span>
-  <a href="{RELEASE_ASSET}.apk" referrerpolicy="no-referrer">Android <small>APK</small></a>
-  <a href="{RELEASE_ASSET}-Windows-x64.exe" referrerpolicy="no-referrer">Windows <small>x64</small></a>
+  <a href="{ANDROID_ASSET}" referrerpolicy="no-referrer">Android <small>APK</small></a>
+  <a href="{WINDOWS_ASSET}" referrerpolicy="no-referrer">Windows <small>x64</small></a>
 </nav>"""
 
 
@@ -411,6 +419,20 @@ class Handler(BaseHTTPRequestHandler):
             urlsplit(o).netloc for o in app.origins
         }:
             raise ServiceError(403, "无效的服务地址。")
+        if app.downloads_only:
+            if self.command in ("GET", "HEAD") and path in ("/", "/index.html"):
+                android = "android" in self.headers.get("User-Agent", "").lower()
+                page = (WEB / "download.html").read_text(encoding="utf-8")
+                page = page.replace("{{platform}}", "Android" if android else "Windows x64")
+                page = page.replace("{{asset}}", ANDROID_ASSET if android else WINDOWS_ASSET)
+                page = page.replace("{{version}}", ANDROID_VERSION if android else VERSION)
+                self.reply(200, page.encode(), "text/html; charset=utf-8")
+                return
+            if self.command in ("GET", "HEAD") and path in ("/web/download.css", "/web/mark.svg"):
+                self.static(path)
+                return
+            if not (self.command == "POST" and path == "/api/ai/chat" and self.headers.get("Authorization", "").startswith("Bearer ")):
+                raise ServiceError(404, "此站点仅提供客户端下载。")
         if app.public and not app.oauth.configured and self.command in ("GET", "HEAD"):
             if path in ("/", "/index.html"):
                 self.index(direct=True)
@@ -471,6 +493,13 @@ class Handler(BaseHTTPRequestHandler):
                 return
         if app.desktop_store and not session.desktop_launched:
             raise ServiceError(401, "请从 Canvas Helper 桌面客户端打开。")
+        if path.startswith("/api/local-courses/"):
+            if not app.course_files or not session.desktop_launched:
+                raise ServiceError(404, "此操作仅在 Windows 桌面版可用。")
+            if not session.school.connected:
+                raise ServiceError(401, "请先登录当前账号。")
+            app.course_files.serve(self, path, session.school.user)
+            return
         if app.public and not session.school.connected:
             if self.command != "POST" or path not in PUBLIC_SIGN_IN_PATHS:
                 raise ServiceError(401, "请先登录 Canvas。")
@@ -620,7 +649,10 @@ def main(argv=None, *, native=False):
     parser.add_argument(
         "--show-pair-code", action="store_true", help="在自己的终端显示配对码并退出"
     )
+    parser.add_argument("--downloads-only", action="store_true", help="HTTPS 站点仅显示客户端下载入口")
     args = parser.parse_args(argv)
+    if args.downloads_only and not args.public_origin:
+        parser.error("--downloads-only 需要 --public-origin")
     if args.public_origin:
         p = urlsplit(args.public_origin)
         if (
@@ -661,6 +693,7 @@ def main(argv=None, *, native=False):
     with App(
         ("127.0.0.1", args.port), directory, settings, args.public_origin
     ) as server:
+        server.downloads_only = args.downloads_only
         if sys.stdout is not None:
             print(
                 f"Canvas Helper · {args.public_origin or 'http://127.0.0.1:' + str(server.server_port)}",

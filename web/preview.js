@@ -193,12 +193,13 @@
     try {
       const item=await resource;if(!dialog.open)return;
       const name=item.name||title.textContent;
-      const source=item.blob?URL.createObjectURL(item.blob):'/api/files/'+item.id;
+      const localFile=op==='localCourseFile';
+      const source=localFile?item.localSource:item.blob?URL.createObjectURL(item.blob):'/api/files/'+item.id;
       if(item.blob)cleanup.push(()=>URL.revokeObjectURL(source));
       title.textContent=name;dialog.setAttribute('aria-label',name);
-      if(op==='file')header.append(link('下载原件',item.blob?source:source+'?download=1',name));
+      if(localFile||op==='file')header.append(link('下载原件',item.blob?source:source+'?download=1',name));
       if(op==='coursePage'){const original=link('学校原页',args.url);original.target='_blank';original.rel='noopener noreferrer';header.append(original);}
-      restore=window.coursePreviewChat?.({course:args.course,courseName:args.courseName,title:name,host:dialog,readContext:async(model)=>await getContext(model)});
+      restore=window.coursePreviewChat?.({course:args.course,courseName:args.courseName,title:name,host:dialog,localMaterial:localFile,readContext:async(model)=>await getContext(model)});
       if(isRecording){recording(host,item,name,setContext,cleanup);const video=host.querySelector('video');if(video)waitFor(video,'loadedmetadata');else ready();return;}
       if(op==='coursePage'){renderPage(host,item.html,args.url,args);setContext(()=>({title:name,text:visibleText(host)}));ready();return;}
       const ext=name.split('.').at(-1).toLowerCase(),mime=item.mime||'';
@@ -206,7 +207,7 @@
       if(/^(doc[xm]?|dot[xm]?|ppt[xm]?|pps[xm]?|pot[xm]?|xls[xmb]?|xlt[xm]?|odt|ods|odp|rtf)$/.test(ext)){
         host.classList.add('office');const frame=element('iframe');frame.title=name;waitFor(frame,'load');
         const theme=document.documentElement.classList.contains('dark')?'dark':'light';
-        frame.src=item.blob?'/office/index.html?theme='+theme+'#'+new URLSearchParams({name,blob:source}):
+        frame.src=(localFile||item.blob)?'/office/index.html?theme='+theme+'#'+new URLSearchParams(localFile?{name,local:source}:{name,blob:source}):
           '/api/office/'+item.id+'/index.html?theme='+theme+'#'+encodeURIComponent(name);
         host.append(frame);setContext(async(model)=>{const viewer=frame.contentWindow;const value=await (viewer.officeChatAttachment?.(model)??viewer.officeChatContext?.());if(!value||!value.text&&!value.image)throw Error('请先等待文档载入，或选择一张幻灯片');return value;});return;
       }

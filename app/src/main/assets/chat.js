@@ -235,7 +235,7 @@
     function draw() {
       if (!page || !isOpen) return;
       const key=threadKey(page),job=pending.get(key),mobile=platform()==='android'||matchMedia('(pointer:coarse)').matches;
-      courseLabel.textContent=page.courseName||'课程';cameraBtn.hidden=!mobile;selectArea.textContent=mobile?'截屏':'框选页面';
+      courseLabel.textContent=page.localMaterial?'提问将附上当前预览 · '+title():page.courseName||'课程';cameraBtn.hidden=!mobile;selectArea.textContent=mobile?'截屏':'框选页面';
       transcript.replaceChildren();
       for(const turn of conversation(key)){bubble('user',turn.question,turn.attachedTitle);bubble('assistant',turn.answer);}
       if(job){
@@ -364,11 +364,22 @@
       const question=draft.trim()||(shots.length?'请解释这些图片。':'');
       if(!question||pending.has(key)||imageWork){input.focus();return;}
       const stillSignedIn=accountLease(storage,source.user);
-      const payload=buildRequest(question,conversation(key),shots);
+      const turns=conversation(key);
       const job={id:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2),question,answer:'',attachedTitle:shots.length?shots.length+' 张图片':undefined};
-      payload.requestId=job.id;pending.set(key,job);
+      pending.set(key,job);
       drafts.delete(key);input.value='';pictures=[];draw();input.focus({preventScroll:true});
       try {
+        const material=source.localMaterial?await source.readContext('qwen'):null;
+        if(pending.get(key)!==job||!stillSignedIn())return;
+        const attachments=[...shots];
+        if(material?.image && attachments.length<6)attachments.push({title:material.title,image:material.image});
+        const payload=buildRequest(question,turns,attachments);
+        if(material){
+          job.attachedTitle=[material.title||source.title,shots.length?shots.length+' 张图片':''].filter(Boolean).join(' · ');
+          payload.context={...payload.context,title:job.attachedTitle.slice(0,500),text:(material.text||'').slice(0,12000)};
+          if(page===source)draw();
+        }
+        payload.requestId=job.id;
         const {text}=await call('aiChat',payload);
         if(pending.get(key)!==job||!stillSignedIn())return;
         if(typeof text!=='string'||!text.trim())throw Error('模型没有返回文字，请重试。');

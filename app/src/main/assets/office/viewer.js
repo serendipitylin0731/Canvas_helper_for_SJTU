@@ -11,7 +11,9 @@
     ? new URLSearchParams(location.hash.slice(1)) : null;
   const name = localFile ? localFile.get('name') : decodeURIComponent(location.hash.slice(1));
   const object = localFile?.get('blob');
-  const source = object?.startsWith('blob:' + location.origin + '/') ? object : './source';
+  const imported = localFile?.get('local') || '';
+  const source = /^\/api\/local-courses\/[1-9]\d*\/[1-9]\d*\/files\/[^/?#]+$/.test(imported) ? imported :
+    object?.startsWith('blob:' + location.origin + '/') ? object : './source';
   const width = Math.max(240, document.documentElement.clientWidth);
   let worker, local, frameUrl, chosen, startupTimer, usingLocal = false;
   const viewport = document.getElementById('viewport');

@@ -7,7 +7,7 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from web import VERSION
+from web import ANDROID_VERSION, VERSION
 from web.ai import RateWindow, ServiceError, payload
 from web.server import App
 from desktop.academic import lessons, grades
@@ -117,9 +117,9 @@ class ServerTests(unittest.TestCase):
         status, headers, html = self.request("GET", "/")
         self.assertEqual(status, 200)
         self.assertIn(b"/web/bridge.js", html)
-        base = f"https://github.com/serendipitylin0731/Canvas_helper_for_SJTU/releases/download/v{VERSION}/Canvas-Helper-{VERSION}"
-        for extension in (".apk", "-Windows-x64.exe"):
-            self.assertIn(f'href="{base}{extension}"'.encode(), html)
+        for version, suffix in ((ANDROID_VERSION, ".apk"), (VERSION, "-Windows-x64.exe")):
+            asset = f"https://github.com/serendipitylin0731/Canvas_helper_for_SJTU/releases/download/v{version}/Canvas-Helper-{version}{suffix}"
+            self.assertIn(f'href="{asset}"'.encode(), html)
         self.assertNotIn(b"test-provider-secret", html)
         cookie = headers["Set-Cookie"].split(";")[0]
         api = {
@@ -158,6 +158,19 @@ class ServerTests(unittest.TestCase):
             )[0],
             401,
         )
+
+    def test_downloads_page_has_one_platform_link_and_no_session(self):
+        self.app.downloads_only = True
+        for agent, suffix in (("Windows", "-Windows-x64.exe"), ("Android", ".apk")):
+            status, headers, body = self.request("GET", "/", headers={"User-Agent":agent})
+            self.assertEqual(status, 200)
+            self.assertEqual(body.count(b"<a "), 1)
+            self.assertIn(suffix.encode()+b'" download', body)
+            self.assertNotIn(b"<script", body)
+            self.assertNotIn("Set-Cookie", headers)
+        self.assertEqual(self.request("GET", "/app.js")[0], 404)
+        self.assertEqual(self.request("GET", "/api/device/state")[0], 404)
+        self.assertFalse(self.app.sessions)
 
     def test_unconfigured_hosted_web_never_accepts_personal_canvas_tokens(self):
         self.app.public = "https://campus.example"

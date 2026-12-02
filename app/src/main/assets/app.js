@@ -52,9 +52,9 @@ function updateAssistant(r){
       return {title:title(),text:(selected||material.innerText).slice(0,12000)};
     }});
 }
-window.coursePreviewChat=({course,courseName,title,host,readContext})=>{
+window.coursePreviewChat=({course,courseName,title,host,readContext,localMaterial})=>{
   if(state.browserDirect||!state.connected||!course)return ()=>{};
-  const previous=previewChat, source={user:state.user,course,courseName,title,host,readContext};
+  const previous=previewChat, source={user:state.user,course,courseName,title,host,readContext,localMaterial};
   previewChat=source;updateAssistant(current());
   return ()=>{if(previewChat===source){assistant?.close();previewChat=previous;updateAssistant(current());}};
 };
@@ -787,7 +787,51 @@ function fileRow(box,course,file,glyph='file'){
   const row=infoRow(box,fileName(file),note,glyph,()=>openFile(course,file.id));
   row.dataset.file=file.id;row.disabled=!!file.locked_for_user;
 }
+function desktopCourseFiles(r){
+  const course=r.c,user=state.user,sectionHost=el('section');
+  main.append(sectionHost);
+  const head=el('div','group-head'),label=el('h2','','本地课程文件');
+  const add=button('添加文件',importFiles,'text-btn');
+  head.append(label,add);
+  const list=el('div'),status=el('p','half-note');status.hidden=true;status.setAttribute('role','status');
+  sectionHost.append(head,status,list);
+  let sequence=0;
+  const visible=()=>sectionHost.isConnected&&state.user===user;
+  async function read(){
+    const attempt=++sequence;
+    const rows=await call('localCourseFiles',{course,user});
+    if(!visible()||attempt!==sequence)return false;
+    return updateSection(list,host=>{
+      if(!rows.length){empty(host,'暂未添加本地文件，可一次选择多个文件。');return;}
+      const box=el('div','box');host.append(box);
+      rows.sort((a,b)=>M.compareNames(a.name,b.name));
+      for(const file of rows){
+        const row=infoRow(box,file.name,size(file.size),'file',()=>call('localCourseFile',{...file,course,user,courseName:courseName(course)}));
+        row.dataset.localFile=file.name;
+      }
+    });
+  }
+  async function importFiles(){
+    if(add.disabled)return;
+    add.disabled=true;status.hidden=false;status.className='busy-label';status.textContent='正在选择或导入文件…';
+    try{
+      const {added,existing,failures}=await call('localCourseImport',{course,user});
+      if(!visible())return;
+      await read();
+      const parts=[];
+      if(added)parts.push('已添加 '+added+' 个文件');
+      if(existing)parts.push(existing+' 个相同文件已在资料库中');
+      if(failures.length)parts.push('导入失败：'+failures.join('、'));
+      status.textContent=parts.join(' · ');status.hidden=!parts.length;
+    }catch(e){status.textContent=e.message;}
+    finally{add.disabled=false;status.className='half-note';}
+  }
+  pageReaders.push(read);
+  list.append(el('p','busy-label','正在读取本地资料…'));
+  read().catch(e=>{if(visible())list.replaceChildren(el('p','error',e.message));});
+}
 function courseFiles(r){
+  if(state.platform==='desktop'){desktopCourseFiles(r);section(main,'Canvas 课程文件');}
   function navigate(trail){r.folderTrail=trail;render();}
   function breadcrumbs(host,trail){
     const nav=el('nav','folder-path');nav.setAttribute('aria-label','文件夹路径');

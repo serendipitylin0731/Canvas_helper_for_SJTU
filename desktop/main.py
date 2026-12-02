@@ -14,6 +14,7 @@ import webbrowser
 
 from desktop.windows_store import Credentials
 from desktop.academic import Academic
+from desktop.course_files import CourseFiles
 from desktop.sso import Login
 from web import LOCAL_WEB_PORT
 from web.ai import config_values
@@ -109,6 +110,7 @@ def run():
             raise RuntimeError("Windows 凭证读写失败")
         store.write("ai", "")
     server = App(("127.0.0.1", port), directory, settings, desktop_store=store)
+    server.course_files = CourseFiles((directory if scratch else location) / "课程资料")
     server.desktop_academic = Academic(store)
     server.desktop_sso = Login(server.desktop_academic)
     server.auto_sso = not args.smoke_test
