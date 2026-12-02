@@ -131,9 +131,13 @@ def payload(data):
         ):
             raise ServiceError(400, "请缩短所选页面内容后再发送。")
         question = conversation[-1]["content"]
-        if text.strip() or image:
-            question += "\n\n本次随附页面《" + (title or "课程资料") + "》\n" + text
-        if image:
+        images = ctx.get("images", [image] if image else [])
+        if not isinstance(images,list) or len(images)>6 or not all(isinstance(v,str) for v in images):
+            raise ServiceError(400, "每条消息最多可附六张图片。")
+        if text.strip() or images:
+            question += "\n\n本次随附资料《" + (title or "课程资料") + "》\n" + text
+        parts = [{"type":"text","text":question}]
+        for image in images:
             if model != "qwen":
                 raise ServiceError(400, "图片问答请选择 Qwen，或仅附上页面文字。")
             prefix, sep, encoded = image.partition(",")
@@ -162,12 +166,8 @@ def payload(data):
             }
             if not magic[prefix]:
                 raise ServiceError(400, "截图格式与图像数据不匹配。")
-            conversation[-1]["content"] = [
-                {"type": "text", "text": question},
-                {"type": "image_url", "image_url": {"url": image}},
-            ]
-        else:
-            conversation[-1]["content"] = question
+            parts.append({"type": "image_url", "image_url": {"url": image}})
+        conversation[-1]["content"] = parts if images else question
     return {
         "model": model,
         "messages": [{"role": "system", "content": SYSTEM}, *conversation],
@@ -201,13 +201,14 @@ class Gateway:
         self.window = RateWindow(directory, self.key)
         self.opener = urllib.request.build_opener(NoRedirect())
 
-    def answer(self, data):
+    def answer(self, data, on_delta=None):
         if not self.key:
             raise ServiceError(
                 503,
                 "请在服务端 .env 设置 API_key，或在桌面设置中配置你的交大 AI 密钥。",
             )
         body = payload(data)
+        body["stream"] = on_delta is not None
         req = urllib.request.Request(
             self.url,
             data=json.dumps(body, ensure_ascii=False).encode(),
@@ -220,6 +221,29 @@ class Gateway:
         self.window.take()
         try:
             with self.opener.open(req, timeout=150) as response:
+                if on_delta and "text/event-stream" in response.headers.get("Content-Type", ""):
+                    pieces = []
+                    finished = False
+                    count = 0
+                    for line in response:
+                        count += len(line)
+                        if count > 4*1024*1024: raise ValueError("oversize")
+                        if not line.startswith(b"data:"): continue
+                        event = line[5:].strip()
+                        if event == b"[DONE]":
+                            finished = True
+                            break
+                        packet=json.loads(event)
+                        if "error" in packet: raise ValueError("provider error")
+                        for choice in packet.get("choices", [])[:1]:
+                            chunk=choice.get("delta", {}).get("content")
+                            if isinstance(chunk,str) and chunk:
+                                pieces.append(chunk)
+                                on_delta(chunk)
+                            if choice.get("finish_reason"): finished=True
+                    text="".join(pieces)
+                    if not finished or not text.strip(): raise ValueError("incomplete reply")
+                    return {"text":text}
                 raw = response.read(2 * 1024 * 1024 + 1)
             if len(raw) > 2 * 1024 * 1024:
                 raise ValueError("oversize")

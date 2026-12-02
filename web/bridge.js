@@ -21,7 +21,23 @@
     const controller=limit ? new AbortController() : undefined;
     const timer=controller && setTimeout(()=>controller.abort(),limit);
     try{
-      return await response(await fetch('/api/device/'+op,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(args),credentials:'same-origin',cache:'no-store',signal:controller?.signal}));
+      const result=await fetch('/api/device/'+op,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(args),credentials:'same-origin',cache:'no-store',signal:controller?.signal});
+      if(op!=='aiChat'||!result.ok||!result.headers?.get('Content-Type')?.includes('ndjson'))return await response(result);
+      const reader=result.body.getReader(),decoder=new TextDecoder();let buffer='';
+      try{
+        while(true){
+          const {value,done}=await reader.read();
+          buffer+=decoder.decode(value,{stream:!done});
+          let end;
+          while((end=buffer.indexOf('\n'))>=0){
+            const packet=JSON.parse(buffer.slice(0,end));buffer=buffer.slice(end+1);
+            if(packet.error)throw Error(packet.error);
+            if(typeof packet.text==='string')return packet;
+            if(packet.delta)window.courseChatDelta?.(args.requestId,packet.delta);
+          }
+          if(done)throw Error('回答传输中断，请重试。');
+        }
+      }finally{reader.releaseLock();}
     }catch(error){
       if(controller?.signal.aborted)throw Error('学校登录暂时没有响应，可以重试。');
       throw error;
@@ -71,10 +87,10 @@
       for(const [k,date] of Object.entries(sent))if(date<Date.now())delete sent[k];
       for(const c of courses) {
         if(!reminding||user!==account)return;
-        let assignments;try{assignments=await operation('api',{path:'courses/'+c.id+'/assignments?include[]=submission',list:true});}catch(_){continue;}
-        for(const a of assignments) {
+        let assignments;try{assignments=await operation('api',{path:Model.assignmentListPath(c.id),list:true});}catch(_){continue;}
+        for(const a of assignments.flatMap(group=>group.assignments||[])) {
           if(!reminding||user!==account)return;
-          const due=Date.parse(a.due_at), left=due-Date.now(), sub=a.submission||{};
+          const due=Date.parse(Model.deadline(a)), left=due-Date.now(), sub=a.submission||{};
           if(!Number.isFinite(left)||left<=0||left>86400000||a.published===false||sub.excused||sub.submitted_at||sub.workflow_state==='graded')continue;
           const stage=left<=3600000?1:24,key=[c.id,a.id,due,stage].join('-');
           if(sent[key])continue;

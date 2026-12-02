@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Canvas Helper · 交大统一登录",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "description": "使用学生已登录的学校官方页面连接本机 Canvas Helper，并同步课程和教务资料。",
   "minimum_chrome_version": "102",
   "permissions": [

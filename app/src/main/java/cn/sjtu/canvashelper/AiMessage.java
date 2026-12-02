@@ -31,14 +31,18 @@ final class AiMessage {
                 String excerpt = limit(page.optString("text", ""), 12_000);
                 String image = page.optString("image", "");
                 String question = text + "\n\n【用户选择分享的本页资料】" + title + "\n" + excerpt;
-                if (!image.isEmpty() && !model.equals("qwen") && excerpt.trim().isEmpty())
-                    throw new IOException("该页面需要识图，请切换至 Qwen 或关闭附上当前页面");
-                if (!image.isEmpty() && model.equals("qwen")) {
-                    if (!(image.startsWith("data:image/jpeg;base64,") || image.startsWith("data:image/png;base64,")) ||
-                            image.length() > 1_500_000) throw new IOException("页面图片格式或大小不受支持");
-                    content = new JSONArray().put(new JSONObject().put("type", "text").put("text", question))
-                        .put(new JSONObject().put("type", "image_url").put("image_url", new JSONObject().put("url", image)));
-                } else content = question;
+                JSONArray images = page.optJSONArray("images");
+                if(images==null)images=image.isEmpty()?new JSONArray():new JSONArray().put(image);
+                if(images.length()>6)throw new IOException("每条消息最多可附六张图片");
+                if(images.length()>0 && !model.equals("qwen"))throw new IOException("图片需要识图模型");
+                JSONArray parts=new JSONArray().put(new JSONObject().put("type","text").put("text",question));
+                for(int j=0;j<images.length();j++){
+                    String url=images.getString(j);
+                    if(!(url.startsWith("data:image/jpeg;base64,")||url.startsWith("data:image/png;base64,")||url.startsWith("data:image/webp;base64,"))||url.length()>1_536_050)
+                        throw new IOException("图片格式或大小不受支持");
+                    parts.put(new JSONObject().put("type","image_url").put("image_url",new JSONObject().put("url",url)));
+                }
+                content=images.length()>0?parts:question;
             }
             messages.put(new JSONObject().put("role", role).put("content", content));
         }

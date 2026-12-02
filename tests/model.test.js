@@ -120,3 +120,17 @@ test('dashboard keeps deadlines first and sorts numbered titles within a deadlin
   const rows=[[1,null],[10,late],[11,early],[2,late]].map(([number,due_at])=>({title:'作业'+number,due_at}));
   assert.deepEqual(M.todoRows(rows).map(row=>row.title),['作业11','作业2','作业10','作业1']);
 });
+
+test('classifies submitted and graded work before dates and distinguishes availability start from end',()=>{
+  const now=Date.parse('2026-12-02'),past='2026-12-01',future='2026-12-05';
+  for(const [row,expected] of [[{lock_at:future},'进行中'],[{lock_at:past},'已截止'],[{unlock_at:past},'未设截止日期'],
+    [{due_at:past,lock_at:future},'已截止'],[{due_at:past,submission:{workflow_state:'submitted'}},'已提交'],
+    [{due_at:past,submission:{score:0}},'已评分']])assert.equal(M.assignmentStatus(row,now),expected);
+  assert.equal(M.deadline({due_at:past,lock_at:future}),past);
+});
+test('timeline clips intervals to 06–23 and reuses lanes after clashes',()=>{
+  const {blocks,other}=M.dayTimeline([{title:'课',periods:[{first:1,last:2}]},{title:'会',startMinute:510,endMinute:560},
+    {title:'晚',startMinute:1350,endMinute:1420},{title:'早',startMinute:240,endMinute:300},{title:'全天'}]);
+  assert.deepEqual(blocks.map(b=>[b.start,b.end,b.columns,b.column]),[[480,580,2,0],[510,560,2,1],[1350,1380,1,0]]);
+  assert.equal(other.length,2);
+});

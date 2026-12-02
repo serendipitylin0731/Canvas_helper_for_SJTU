@@ -52,14 +52,22 @@ public final class ReminderJob extends JobService {
             JSONObject course=courses.getJSONObject(i);
             long c=course.getLong("id");
             JSONArray tasks;
-            try { tasks=api.list("courses/"+c+"/assignments?include[]=submission"); }
+            try {
+                JSONArray groups=api.list("courses/"+c+"/assignment_groups?include[]=assignments&include[]=submission&exclude_response_fields[]=description&exclude_response_fields[]=rubric");
+                tasks=new JSONArray();
+                for(int g=0;g<groups.length();g++){
+                    JSONArray rows=groups.getJSONObject(g).optJSONArray("assignments");
+                    if(rows!=null)for(int j=0;j<rows.length();j++)tasks.put(rows.getJSONObject(j));
+                }
+            }
             catch(java.io.IOException e){ if(e.getMessage()!=null && (e.getMessage().contains("403") || e.getMessage().contains("404")))continue; throw e; }
             for(int k=0;k<tasks.length();k++){
                 JSONObject task=tasks.getJSONObject(k);
-                if(task.isNull("due_at") || !task.optBoolean("published",true)) continue;
+                String dateKey=task.isNull("due_at")?"lock_at":"due_at";
+                if(task.isNull(dateKey) || !task.optBoolean("published",true)) continue;
                 JSONObject sub=task.optJSONObject("submission");
                 if(sub!=null && (sub.optBoolean("excused") || !sub.isNull("submitted_at") || "graded".equals(sub.optString("workflow_state")))) continue;
-                long due=Instant.parse(task.getString("due_at")).toEpochMilli(), left=due-System.currentTimeMillis();
+                long due=Instant.parse(task.getString(dateKey)).toEpochMilli(), left=due-System.currentTimeMillis();
                 if(left<=0 || left>86400000L) continue;
                 int stage=left<=3600000L?1:24;
                 String key=user+"-"+c+"-"+task.getLong("id")+"-"+due+"-"+stage;

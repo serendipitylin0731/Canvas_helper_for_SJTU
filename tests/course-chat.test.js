@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {prefix,threadKey,thread,appendTurn,historyMessages,attachment,buildRequest,accountLease} = require('../app/src/main/assets/chat.js');
+const {prefix,threadKey,thread,appendTurn,historyMessages,buildRequest,accountLease} = require('../app/src/main/assets/chat.js');
 
 class Storage extends Map {
   get length() { return this.size; }
@@ -27,27 +27,14 @@ test('course assistant isolates conversation by account and course, and trims ex
   assert.ok(!JSON.stringify(sent).includes('private'));
 });
 
-test('page attachments are bounded and direct only image-capable questions to Qwen', () => {
-  const image='data:image/jpeg;base64,/9j/';
-  // Stub bytes only exercise client selection. The service validates the image contents.
-  const raw={title:'第 2 张',text:'课件文字',image,token:'secret'};
-  assert.deepEqual(attachment(raw,'deepseek-chat'),{title:'第 2 张',text:'课件文字'});
-  assert.deepEqual(attachment(raw,'qwen'),{title:'第 2 张',text:'课件文字',image});
-  assert.throws(()=>attachment({image},'deepseek-reasoner'),/Qwen/);
-  assert.throws(()=>attachment({image:'https://example.com/secret'},'qwen'),/没有可发送/);
-  assert.equal(attachment({text:'x'.repeat(13000)},'qwen').text.length,12000);
-});
-
-test('sending without the page option never reads the page or captures an image', async () => {
-  let captures=0;
-  const read=model=>{captures++; assert.equal(model,'qwen'); return {title:'课件',text:'正文'};};
-  assert.deepEqual(await buildRequest('deepseek-chat','你好',[],false,read),{
-    model:'deepseek-chat',messages:[{role:'user',content:'你好'}]
-  });
-  assert.equal(captures,0);
-  const attached=await buildRequest('qwen','解释课件',[],true,read);
-  assert.deepEqual(attached.context,{title:'课件',text:'正文'});
-  assert.equal(captures,1);
+test('routes multiple pictures together and chooses the model without capturing the page',()=>{
+  const pictures=[{title:'图1',image:'image1'},{title:'图2',image:'image2'}];
+  const payload=buildRequest('比较',[],pictures);
+  assert.equal(payload.model,'qwen');assert.deepEqual(payload.context.images,['image1','image2']);
+  assert.equal(buildRequest('你好',[],[]).model,'deepseek-chat');
+  assert.equal(buildRequest('请推导',[],[]).model,'deepseek-reasoner');
+  assert.equal(buildRequest('定义',[],[]).context,undefined);
+  assert.ok(payload.stream);
 });
 
 test('an answer arriving in another reader after logout cannot restore deleted chat history', () => {

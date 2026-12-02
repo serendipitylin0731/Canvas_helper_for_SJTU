@@ -154,3 +154,12 @@ body{isolation:isolate}
 }
 @keyframes helper-spin { to { transform: rotate(1turn); } }
 .file-opening { position: fixed; bottom: 88px; left: 50%; transform: translateX(-50%); z-index: 4; padding: 8px 14px; background: var(--surface); box-shadow: var(--shadow); border: 1px solid var(--line); border-radius: 12px; }
+.agenda-tools{display:flex;flex-wrap:wrap;gap:5px 12px}.agenda-editor form{display:grid;gap:10px}.agenda-editor label{display:grid;gap:3px;font-size:14px}
+.day-axis{position:relative;height:850px;margin:18px 0 14px;isolation:isolate}.day-hour{position:absolute;inset-inline:0;height:0;border-top:1px solid var(--line);margin-left:49px}
+.day-hour time{position:absolute;right:calc(100% + 6px);top:0;transform:translateY(-50%);color:var(--secondary);font:12px/1.1 system-ui;font-variant-numeric:tabular-nums}
+.day-tracks{position:absolute;inset:0 0 0 49px}.day-event{position:absolute;box-sizing:border-box;text-align:left;overflow:hidden;min-height:0;padding:1px 6px;display:flex;flex-direction:column;justify-content:center;line-height:1.2;border:1px solid var(--line);border-left:3px solid var(--school-red);border-radius:5px;background:var(--accent-bg);color:var(--ink)}
+.day-event strong,.day-event small{width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}.day-event small{font-size:11px}.day-other{margin-top:8px}
+
+.task > .score{float:right;font:650 15px/1.5 system-ui;color:var(--accent);margin-left:10px}
+
+.qr-result{white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto}.qr-result button{display:block}

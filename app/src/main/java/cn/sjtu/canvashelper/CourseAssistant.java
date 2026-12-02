@@ -34,6 +34,7 @@ final class CourseAssistant implements AutoCloseable {
     private final String user, courseName, title;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private Dialog dialog;
+    private int preferredWidth,preferredHeight;
     private volatile WebView web;
     private volatile boolean closed;
 
@@ -60,6 +61,7 @@ final class CourseAssistant implements AutoCloseable {
             dialog = new Dialog(activity);
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
             web = new WebView(activity);
+            PhotoPicker.install(activity,web);
             web.setBackgroundColor(Screen.bg(activity));
             web.getSettings().setJavaScriptEnabled(true);
             web.getSettings().setDomStorageEnabled(true);
@@ -86,12 +88,12 @@ final class CourseAssistant implements AutoCloseable {
         dialog.show();
         web.evaluateJavascript("window.openCourseAssistant && window.openCourseAssistant()", null);
         int margin = Screen.dp(activity, 10);
-        int w = Math.min(Screen.dp(activity, 500), activity.getWindow().getDecorView().getWidth() - 2 * margin);
-        int h = Math.min(Screen.dp(activity, 640), Math.round(activity.getWindow().getDecorView().getHeight() * .77f));
+        int w = activity.getWindow().getDecorView().getWidth() - 2 * margin;
+        int h = Math.round(activity.getWindow().getDecorView().getHeight() * .60f);
         Window window = dialog.getWindow();
         WindowManager.LayoutParams layout = window.getAttributes();
-        layout.width = Math.max(1, w);
-        layout.height = Math.max(1, h);
+        layout.width = Math.max(1,preferredWidth>0?Math.min(w,preferredWidth):w);
+        layout.height = Math.max(1,preferredHeight>0?Math.min(activity.getWindow().getDecorView().getHeight()-margin,preferredHeight):h);
         layout.y = margin;
         window.setAttributes(layout);
     }
@@ -109,6 +111,14 @@ final class CourseAssistant implements AutoCloseable {
                     if (op.equals("aiClose")) {
                         reply(id, true, null);
                         dialog.dismiss();
+                    } else if (op.equals("aiResize")) {
+                        Window w=dialog.getWindow();
+                        WindowManager.LayoutParams lp=w.getAttributes();
+                        android.view.View bounds=activity.getWindow().getDecorView();
+                        float density=activity.getResources().getDisplayMetrics().density;
+                        lp.width=Math.min(bounds.getWidth(),Math.max(Screen.dp(activity,260),lp.width+Math.round((float)data.optDouble("dx")*density)));
+                        lp.height=Math.min(bounds.getHeight()-lp.y,Math.max(Screen.dp(activity,245),lp.height+Math.round((float)data.optDouble("dy")*density)));
+                        preferredWidth=lp.width;preferredHeight=lp.height;w.setAttributes(lp);reply(id,true,null);
                     } else if (op.equals("aiPage")) {
                         reply(id, new JSONObject().put("course", course).put("courseName", courseName == null ? "" : courseName)
                             .put("user", user).put("title", title).put("dark", Screen.dark(activity)), null);
@@ -124,7 +134,7 @@ final class CourseAssistant implements AutoCloseable {
                         io.execute(() -> {
                             try {
                                 if (!accountCurrent()) throw new IOException("当前账号已改变，请重新打开课程");
-                                JSONObject value = op.equals("aiChat") ? AiClient.chat(activity, data) :
+                                JSONObject value = op.equals("aiChat") ? AiClient.chat(activity, data, chunk->AiClient.progress(owner,data,chunk)) :
                                         op.equals("aiConfig") ? AiClient.config(activity) : AiClient.configure(activity, data);
                                 reply(id, value, null);
                             } catch (Exception e) { reply(id, null, message(e)); }

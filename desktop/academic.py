@@ -109,6 +109,26 @@ def grades(cookie):
     raise ServiceError(502, "教务成绩分页未结束，请稍后重试。")
 
 
+CAMPUS="https://calendar.sjtu.edu.cn"
+def campus_week(cookie, start):
+    try:
+        first=dt.date.fromisoformat(start)
+        if first.isoformat()!=start: raise ValueError()
+    except (TypeError,ValueError):
+        raise ServiceError(400,"日程日期无效") from None
+    last=first+dt.timedelta(days=6)
+    query=urlencode({"startDate":str(first)+" 00:00","endDate":str(last)+" 23:59","weekly":"false","ids":""})
+    if not cookie: raise ServiceError(401,"请先连接交我办日程")
+    with school.call_http(school.opener(),CAMPUS+"/api/event/list?"+query,
+            headers={"Cookie":cookie,"Accept":"application/json","Referer":CAMPUS+"/ui/calendar"},timeout=12) as resp:
+        if resp.status!=200 or "json" not in resp.headers.get("Content-Type",""):
+            raise ServiceError(401,"交我办日历登录已过期，请重新连接")
+        data=school.read_json(resp)
+    if not data.get("success") or not isinstance(data.get("data",{}).get("events"),list):
+        raise ServiceError(502,"交我办没有返回日程列表")
+    return select(data["data"]["events"],"eventId calendarId title titleEn startTime endTime allDay location locationEn".split())
+
+
 class Academic:
     def __init__(self, store, *, cancelled=None):
         self.store = store
@@ -116,14 +136,16 @@ class Academic:
         self.epoch = 0
         self.expected_students = set()
         self.cancelled = cancelled
+        self.calendar_cookie = ""
 
     def clear(self):
         with self.lock:
             self.epoch += 1
             self.expected_students.clear()
+            self.calendar_cookie = ""
             self.store.write("academic", "")
 
-    def sign_in(self):
+    def sign_in(self, calendar_start=None):
         import webview
         from .sso import present_login, scoped_cookie
 
@@ -133,8 +155,8 @@ class Academic:
                 return False
         closed = threading.Event()
         window = webview.create_window(
-            "交大教学信息服务网 · 完成登录后自动返回",
-            SITE + "/jaccountlogin",
+            "交我办日程" if calendar_start else "交大教学信息服务网 · 完成登录后自动返回",
+            CAMPUS+"/ui/calendar" if calendar_start else SITE + "/jaccountlogin",
             width=900,
             height=740,
             on_top=True,
@@ -151,15 +173,22 @@ class Academic:
                     if generation != self.epoch:
                         return False
                 location = urlsplit(window.get_current_url() or "")
-                if location.scheme != "https" or location.netloc != "i.sjtu.edu.cn":
+                domain="calendar.sjtu.edu.cn" if calendar_start else "i.sjtu.edu.cn"
+                if location.scheme != "https" or location.netloc != domain:
                     continue
-                cookie = scoped_cookie(window, "i.sjtu.edu.cn")
+                cookie = scoped_cookie(window, domain)
                 if not cookie or (
                     last_cookie == cookie and time.monotonic() - last_try < 10
                 ):
                     continue
                 last_cookie, last_try = cookie, time.monotonic()
                 try:
+                    if calendar_start:
+                        rows=campus_week(cookie,calendar_start)
+                        with self.lock:
+                            if generation!=self.epoch: raise ServiceError(409,"学校账号已切换")
+                            self.calendar_cookie=cookie
+                        return rows
                     year, part = term()
                     data = query(
                         cookie, False, {"xnm": year, "xqm": part, "kzlx": "ck"}
@@ -182,6 +211,10 @@ class Academic:
                 window.destroy()
 
     def handle(self, op, args):
+        if op=="campusEvents":
+            return campus_week(self.calendar_cookie,args.get("start"))
+        if op=="campusConnect":
+            return self.sign_in(args["start"])
         if op == "academicLogin":
             return self.sign_in()
         cookie = self.store.read("academic")

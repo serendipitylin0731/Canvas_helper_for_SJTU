@@ -143,6 +143,51 @@ const Model = (() => {
     }
     return {lanes,other};
   }
+  const minutes=(time)=>{const m=/^(\d{2}):(\d{2})$/.exec(time||'');return m&&+m[1]<24&&+m[2]<60?+m[1]*60+(+m[2]):null;};
+  const clockLabel=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
+  // Published SJTU bell schedule. Periods 11–13 taught continuously end at 20:20.
+  const bell=[null,[480,525],[535,580],[600,645],[655,700],[720,765],[775,820],[840,885],[895,940],[960,1005],[1015,1060],[1080,1125],[1135,1180],[1190,1235]];
+  function dayTimeline(events){
+    const blocks=[],other=[];
+    for(const event of events){
+      let ranges=event.periods?.map(({first,last})=>[bell[first]?.[0],first===11&&last===13?1220:bell[last]?.[1]])||[];
+      if(!ranges.length&&Number.isFinite(event.startMinute))ranges=[[event.startMinute,event.endMinute>event.startMinute?event.endMinute:Math.min(1440,event.startMinute+15)]];
+      if(!ranges.some(([a,b])=>Number.isFinite(a)&&Number.isFinite(b)&&b>360&&a<1380)){other.push(event);continue;}
+      for(const [a,b] of ranges){
+        const start=Math.max(360,a),end=Math.min(1380,b);
+        if(end>start)blocks.push({event,start,end,label:!event.periods?.length&&!(event.endMinute>event.startMinute)?clockLabel(a):clockLabel(a)+'–'+clockLabel(b)});
+      }
+    }
+    blocks.sort((a,b)=>a.start-b.start||b.end-a.end||compareNames(a.event.title,b.event.title));
+    let group=[],lanes=[];
+    function finish(){for(const block of group)block.columns=lanes.length;group=[];lanes=[];}
+    for(const block of blocks){
+      if(lanes.every(end=>end<=block.start))finish();
+      let col=lanes.findIndex(end=>end<=block.start);if(col<0)col=lanes.length;
+      lanes[col]=block.end;block.column=col;group.push(block);
+    }
+    finish();return {blocks,other};
+  }
+  function campusEvents(rows,from,to){
+    const items=[],seen=new Set();
+    for(const r of rows){
+      const start=String(r.startTime||'').replace('T',' '),end=String(r.endTime||start).replace('T',' ');
+      const first=start.slice(0,10),last=end.slice(0,10);
+      if(!/^\d{4}-\d\d-\d\d$/.test(first)||!/^\d{4}-\d\d-\d\d$/.test(last)||last<from||first>to)continue;
+      for(let date=first>from?first:from;date<=last&&date<=to;date=add(date,1)){
+        const allDay=r.allDay===true||r.allDay===1||r.allDay==='true'||r.allDay==='1';
+        const begin=date===first?minutes(start.slice(11,16)):0,finish=date===last?minutes(end.slice(11,16)):1440;
+        if(date>first&&date===last&&finish===0)continue;
+        const id='campus/'+[r.calendarId||'',r.eventId||r.title,start,date].join('/');
+        if(seen.has(id))continue;seen.add(id);
+        const timed=!allDay&&begin!=null;
+        const endMinute=timed&&finish>begin?finish:null;
+        items.push({id,date,title:r.title||r.titleEn||'交我办日程',room:r.location||r.locationEn||'',source:'交我办日程',
+          startMinute:timed?begin:null,endMinute,time:timed?clockLabel(begin)+(endMinute!=null?'–'+clockLabel(endMinute):''):'全天',sort:begin||0});
+      }
+    }
+    return items;
+  }
   function distinct(rows){return [...new Map(rows.map(c=>[String(c.id),c])).values()];}
   function courseFolder(folders,trail){
     const visible=folders.filter(f=>!f.hidden_for_user);
@@ -166,6 +211,15 @@ const Model = (() => {
     else children.sort((a,b)=>(a.position??Infinity)-(b.position??Infinity)||byName(a,b));
     return {folder:current,trail:path.map(f=>({id:f.id,name:f.name})),children};
   }
+  const assignmentListPath = course => 'courses/'+course+'/assignment_groups?include[]=assignments&include[]=submission&exclude_response_fields[]=description&exclude_response_fields[]=rubric';
+  const deadline = a => a.due_at || a.lock_at || null;
+  function assignmentStatus(a,now=Date.now()){
+    const s=a.submission||{};
+    if(s.excused||s.score!=null||s.grade!=null&&s.grade!==''||s.workflow_state==='graded')return '已评分';
+    if(s.submitted_at||s.workflow_state==='submitted'||s.workflow_state==='pending_review')return '已提交';
+    const end=deadline(a);
+    return end ? (Date.parse(end)<=now?'已截止':'进行中') : '未设截止日期';
+  }
   function assignmentScore(assignment){
     const submission=assignment.submission||{};
     if(submission.excused)return '已免交';
@@ -174,14 +228,14 @@ const Model = (() => {
     const grade=String(submission.grade??'').trim();
     const points=number(submission.score)?submission.score:
       ((!assignment.grading_type || assignment.grading_type==='points') && number(grade)?grade:null);
-    if(points==null)return grade||'未评分';
+    if(points==null)return grade||(submission.workflow_state==='graded'?'成绩待公布':'未评分');
     return number(assignment.points_possible)?Number(points)+'/'+Number(assignment.points_possible):String(Number(points));
   }
   function todoRows(rows){
     return rows.map(row=>({a:row.assignment||{},c:row.course_id,name:row.context_name||'课程',url:row.html_url,
-      title:row.assignment?.name||row.title||'控制面板事项',due:row.assignment?.due_at||row.due_at||null}))
+      title:row.assignment?.name||row.title||'控制面板事项',due:row.assignment?.due_at||row.due_at||row.assignment?.lock_at||row.lock_at||null}))
       .sort((a,b)=>(Date.parse(a.due)||Infinity)-(Date.parse(b.due)||Infinity)||compareNames(a.title,b.title));
   }
-  return {dateKey,add,monday,weekday,starts,termKey,termName,weeks,due,eventsForWeek,termsForDates,timetableDay,distinct,courseFolder,todoRows,dateFmt,assignmentScore,compareNames,byName};
+  return {dayTimeline,minutes,clockLabel,campusEvents,dateKey,add,monday,weekday,starts,termKey,termName,weeks,due,eventsForWeek,termsForDates,timetableDay,distinct,courseFolder,todoRows,dateFmt,assignmentScore,assignmentListPath,assignmentStatus,deadline,compareNames,byName};
 })();
 if(typeof module!=='undefined')module.exports=Model;

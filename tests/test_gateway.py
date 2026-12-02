@@ -32,6 +32,14 @@ class ModelTests(unittest.TestCase):
         with self.assertRaises(ServiceError):
             payload(body)
 
+    def test_multiple_images_are_forwarded_in_order(self):
+        imgs=["data:image/png;base64,iVBORw0KGgo=","data:image/jpeg;base64,/9j/"]
+        request={"model":"qwen","messages":[{"role":"user","content":"比较"}],"context":{"images":imgs}}
+        parts=payload(request)["messages"][-1]["content"]
+        self.assertEqual([p["image_url"]["url"] for p in parts[1:]],imgs)
+        request["context"]["images"]=imgs*4
+        with self.assertRaises(ServiceError): payload(request)
+
     def test_global_rolling_window_across_two_services(self):
         with tempfile.TemporaryDirectory() as directory:
             now = [1000.0]

@@ -179,7 +179,7 @@
 .workspace-assignment .article { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 17px 21px; }
 .workspace-assignment .workspace-panel .box { margin-block: 8px; }
 .web-workspace .course-chat:not(.standalone-chat) { bottom: 22px; }
-.web-workspace .chat-panel { width: min(455px, calc(100vw - 28px)); }
+.web-workspace .chat-panel { max-height: calc(100dvh - 36px); }
 .web-workspace #toast { bottom: 24px; }
 .web-workspace .web-preview[open] { width: calc(100% - 32px); max-width: none; height: calc(100dvh - 32px); }
 
@@ -253,3 +253,8 @@
   .web-workspace .task .chip { justify-self: start; }
   .workspace-panel { padding: 13px; }
 }
+@media(min-width:721px){.web-workspace.rail-closed[data-view=workspace]{grid-template-columns:minmax(0,1fr)}.web-workspace.rail-closed .workspace-sidebar{display:none}}
+@media(max-width:720px){.rail-toggle{display:none!important}}
+
+.web-workspace .task:has(>.score){grid-template-areas:"title score" "course due"}
+.web-workspace .task>.score{grid-area:score;justify-self:end}

@@ -15,7 +15,7 @@ import java.nio.charset.StandardCharsets;
 final class AiClient {
     private static final String SCHOOL = "https://models.sjtu.edu.cn/api/v1";
     private static final AiQuota SCHOOL_QUOTA = new AiQuota();
-    static final int MAX_PAYLOAD = 2 * 1024 * 1024;
+    static final int MAX_PAYLOAD = 10 * 1024 * 1024;
 
     static synchronized JSONObject config(Context context) throws Exception {
         SharedPreferences prefs = Vault.prefs(context);
@@ -44,7 +44,7 @@ final class AiClient {
         return config(context);
     }
 
-    static JSONObject chat(Context context, JSONObject request) throws Exception {
+    static JSONObject chat(Context context, JSONObject request, java.util.function.Consumer<String> delta) throws Exception {
         String key;
         String address;
         synchronized (AiClient.class) {
@@ -55,6 +55,7 @@ final class AiClient {
         }
         boolean school = SCHOOL.equals(address);
         JSONObject body = school ? AiMessage.direct(request) : request;
+        body.put("stream",true);
         byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
         if (payload.length > MAX_PAYLOAD) throw new IOException("当前页面内容过大，请选择较小的范围");
         if (school) SCHOOL_QUOTA.reserve(SystemClock.elapsedRealtime());
@@ -86,6 +87,38 @@ final class AiClient {
                     "AI 服务暂时不可用（HTTP " + status + "）" : reason);
             }
             try (InputStream in = c.getInputStream()) {
+                String type=c.getContentType();
+                if(type!=null && (type.contains("event-stream")||type.contains("ndjson"))){
+                    java.io.BufferedReader lines=new java.io.BufferedReader(new java.io.InputStreamReader(in, StandardCharsets.UTF_8));
+                    StringBuilder text=new StringBuilder();
+                    boolean complete=false;int total=0;
+                    for(String line;(line=lines.readLine())!=null;){
+                        total+=line.length();
+                        if(total>4*1024*1024)throw new IOException("回答过长");
+                        String piece;
+                        if(type.contains("event-stream")){
+                            if(!line.startsWith("data:"))continue;
+                            String event=line.substring(5).trim();
+                            if(event.equals("[DONE]")){complete=true;break;}
+                            JSONObject packet=new JSONObject(event);
+                            if(packet.has("error"))throw new IOException("模型服务中断");
+                            org.json.JSONArray choices=packet.optJSONArray("choices");
+                            if(choices==null||choices.length()==0)continue;
+                            JSONObject choice=choices.getJSONObject(0),part=choice.optJSONObject("delta");
+                            if(!choice.isNull("finish_reason"))complete=true;
+                            piece=part==null||part.isNull("content")?"":part.optString("content","");
+                        }else{
+                            if(line.trim().isEmpty())continue;
+                            JSONObject packet=new JSONObject(line);
+                            if(packet.has("error"))throw new IOException(packet.getString("error"));
+                            if(packet.has("text"))return new JSONObject().put("text",packet.getString("text"));
+                            piece=packet.optString("delta","");
+                        }
+                        if(!piece.isEmpty()){text.append(piece);delta.accept(piece);}
+                    }
+                    if(!complete||text.toString().trim().isEmpty())throw new IOException("回答传输中断，请重试");
+                    return new JSONObject().put("text",text.toString());
+                }
                 JSONObject response = new JSONObject(Canvas.read(in, 1024 * 1024));
                 String answer = school ? response.getJSONArray("choices").getJSONObject(0)
                     .getJSONObject("message").getString("content") : response.getString("text");
@@ -93,6 +126,12 @@ final class AiClient {
                 return new JSONObject().put("text", answer);
             }
         } finally { c.disconnect(); }
+    }
+
+    static void progress(android.webkit.WebView view,JSONObject request,String chunk){
+        String key=request.optString("requestId","");
+        if(!key.matches("[a-zA-Z0-9-]{1,90}"))return;
+        view.post(()->{if(view.isAttachedToWindow())view.evaluateJavascript("window.courseChatDelta?.("+JSONObject.quote(key)+","+JSONObject.quote(chunk)+")",null);});
     }
 
     private AiClient() {}

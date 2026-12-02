@@ -29,6 +29,7 @@ WEB_FILES = {
     "preview.js",
     "preview.css",
     "school-export.js",
+    "campus-export.js",
     "pair.js",
     "layout.css",
     "portal-connector.js",
@@ -214,6 +215,29 @@ class Handler(BaseHTTPRequestHandler):
             "application/json; charset=utf-8",
         )
 
+    def answer(self, gateway, args):
+        if args.get("stream") is not True:
+            self.reply_json(200, gateway.answer(args))
+            return
+        started=False
+        def frame(value):
+            nonlocal started
+            if not started:
+                self.send_response(200)
+                self.send_header("Content-Type","application/x-ndjson; charset=utf-8")
+                self.send_header("Connection","close")
+                self.end_headers()
+                self.close_connection=True
+                started=True
+            self.wfile.write(json.dumps(value,ensure_ascii=False).encode()+b"\n")
+            self.wfile.flush()
+        try:
+            final=gateway.answer(args,lambda chunk:frame({"delta":chunk}))
+            frame(final)
+        except ServiceError as error:
+            if not started: raise
+            frame({"error":str(error)})
+
     def fetch_body(self, max_bytes=MAX_BODY):
         raw = self.headers.get("Content-Length", "")
         if (
@@ -230,10 +254,10 @@ class Handler(BaseHTTPRequestHandler):
             raise ServiceError(400, "请求内容不完整。")
         return body
 
-    def read_json(self):
+    def read_json(self, max_bytes=MAX_BODY):
         if self.headers.get_content_type() != "application/json":
             raise ServiceError(415, "需要 JSON 格式。")
-        value = json.loads(self.fetch_body())
+        value = json.loads(self.fetch_body(max_bytes))
         if not isinstance(value, dict):
             raise ServiceError(400, "请求格式有误。")
         return value
@@ -387,7 +411,7 @@ class Handler(BaseHTTPRequestHandler):
             credential = self.headers["Authorization"][7:]
             if not hmac.compare_digest(credential.encode(), app.token.encode()):
                 raise ServiceError(401, "服务配对码不正确。")
-            self.reply_json(200, app.ai.answer(self.read_json()))
+            self.answer(app.ai,self.read_json(10*1024*1024))
             return
         if self.command == "POST":
             origin = self.headers.get("Origin")
@@ -450,7 +474,7 @@ class Handler(BaseHTTPRequestHandler):
             app.oauth.refresh(session)
         if path.startswith("/api/device/") and self.command == "POST":
             op = path.removeprefix("/api/device/")
-            args = self.read_json()
+            args = self.read_json(10*1024*1024 if op=="aiChat" else MAX_BODY)
             if op in ("resumeSSO", "loginSSO"):
                 result = self.sso(session, op == "loginSSO")
             elif app.local_window and op in ("focusLocalSSO", "cancelLocalSSO"):
@@ -498,12 +522,15 @@ class Handler(BaseHTTPRequestHandler):
                     "desktop": bool(app.desktop_store),
                 }
             elif op in (
+                "campusEvents","campusConnect",
                 "academicLogin",
                 "academicSession",
                 "resumeAcademic",
                 "scores",
                 "lessons",
             ) and (app.desktop_academic or app.local_window):
+                if op in ("campusConnect","campusEvents") and not session.school.connected:
+                    raise ServiceError(401,"请先连接当前学生账号")
                 if app.desktop_academic:
                     result = app.desktop_academic.handle(op, args)
                 else:
@@ -511,7 +538,8 @@ class Handler(BaseHTTPRequestHandler):
             elif op == "aiSnapshot" and app.desktop_store and session.school.connected:
                 result = app.capture_page()
             elif op == "aiChat":
-                result = (session.personal or app.ai).answer(args)
+                self.answer(session.personal or app.ai,args)
+                return
             else:
                 if op in ("login", "logout", "resumeLogin"):
                     with session.lock:
@@ -556,7 +584,7 @@ class Handler(BaseHTTPRequestHandler):
             self.reply_json(200, result)
             return
         if path == "/api/ai/chat" and self.command == "POST":
-            self.reply_json(200, (session.personal or app.ai).answer(self.read_json()))
+            self.answer(session.personal or app.ai,self.read_json(10*1024*1024))
             return
         if (
             not app.desktop_store

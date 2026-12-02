@@ -31,9 +31,11 @@
 .chat-panel {
   display: flex;
   flex-direction: column;
-  width: min(390px, calc(100vw - 28px));
-  height: min(570px, calc(100vh - 104px));
-  height: min(570px, calc(100dvh - 104px));
+  width: min(61vw, calc(100vw - 28px));
+  max-width:calc(100vw - 24px);
+  height: min(82vh, calc(100vh - 104px));
+  height: min(82dvh, calc(100dvh - 104px));
+  max-height:calc(100dvh - 90px);
   overflow: hidden;
   background: var(--surface);
   border: 1px solid var(--line);
@@ -93,3 +95,14 @@ body.chat-only { background: var(--surface); }
 .crop-stage canvas { display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; cursor: crosshair; touch-action: none; user-select: none; }
 .chat-crop footer { margin: 0; }
 @media(max-height:530px){.chat-compose{gap:3px;padding-block:5px}.chat-image-draft img{height:28px}}
+
+.chat-resize{touch-action:none;cursor:nwse-resize;align-self:stretch;font-size:17px;padding:0 8px;color:var(--secondary);background:transparent;border:0}
+.chat-header>div{flex:1}.chat-panel{font-size:14px}.chat-header h2{font-size:16px}
+.chat-actions .chat-image-tools{gap:4px 8px}.chat-actions .text-btn{padding:2px 5px}
+.chat-thumb{position:relative}.chat-thumb button{position:absolute;right:-5px;top:-5px;background:var(--surface);color:var(--ink);border-radius:50%;padding:0;width:22px;height:22px}
+.chat-markdown{line-height:1.55}.chat-markdown :is(p,ul,ol,pre,table,blockquote){margin:0.45em 0}
+.chat-markdown :is(ul,ol){padding-inline-start:1.6em}.chat-markdown :is(h1,h2,h3,h4){font-size:1.12em;margin:.75em 0 .25em}
+.chat-markdown pre,.chat-markdown table,.chat-markdown .katex-display{display:block;overflow:auto}.chat-markdown pre{padding:.65em;background:var(--paper);border:1px solid var(--line);border-radius:8px}
+.chat-markdown td,.chat-markdown th{padding:.25em .5em;border:1px solid var(--line)}.chat-markdown blockquote{border-inline-start:3px solid var(--line);padding-inline-start:.7em}
+@media(max-width:660px){.chat-panel{width:calc(100vw - 28px);height:60dvh}.chat-actions{gap:4px}}
+.standalone-chat .chat-panel{max-width:100%;max-height:100%}

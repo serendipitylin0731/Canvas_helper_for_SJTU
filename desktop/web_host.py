@@ -209,7 +209,7 @@ class LocalWindow:
             self._release_window(sign_in=True)
 
     def academic(self, session, op, args):
-        opens_window = op == "academicLogin"
+        opens_window = op in ("academicLogin","campusConnect")
         if opens_window and not self.windows.acquire(blocking=False):
             raise ServiceError(409, "请先完成或关闭当前学校登录窗口。")
         try:

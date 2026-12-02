@@ -70,3 +70,10 @@ test('file indices sort by the displayed name within each folder and across vide
   assert.deepEqual(Array.from(index.byFolder.get('20'),f=>f.id),[2,1,4]);
   assert.deepEqual(Array.from(index.videos,f=>f.id),[3,2,1]);
 });
+
+test('assignment index shares an in-flight summary and discards assignment and submission bodies',async()=>{
+  const calls=[];const run=client(async(op,{path})=>{calls.push(path);return [{assignments:[{id:4,name:'作业',description:'body',submission:{score:0,body:'private'}}]}];});
+  const [a,b]=await Promise.all([run('assignmentIndex(1,cache)'),run('assignmentIndex(1,cache)')]);
+  assert.equal(a,b);assert.equal(calls.length,1);assert.match(calls[0],/exclude_response_fields\[\]=description/);
+  assert.equal(a[0].description,undefined);assert.equal(a[0].submission.body,undefined);assert.equal(a[0].submission.score,0);
+});

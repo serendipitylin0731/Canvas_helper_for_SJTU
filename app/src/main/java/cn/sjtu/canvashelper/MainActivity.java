@@ -35,6 +35,8 @@ public final class MainActivity extends Activity {
     private final Object accountLock=new Object();
     private final AtomicInteger academicEpoch=new AtomicInteger();
     private String manualAcademicOwner="";
+    private int calendarCall=-1;
+    private String calendarOwner="",calendarStart="";
     private int pickerCall=-1, notificationCall=-1;
     private volatile int academicCall=-1;
 
@@ -51,6 +53,7 @@ public final class MainActivity extends Activity {
         verified=false;
         if(signIn!=null){signIn.close();signIn=null;}
         web=new WebView(this);
+        PhotoPicker.install(this,web);
         web.setBackgroundColor(Screen.bg(this));
         frame.addView(web);
         Screen.bars(this,frame);
@@ -192,9 +195,35 @@ public final class MainActivity extends Activity {
                 JSONObject a=new JSONObject(args); Object result;
                 switch(op){
                     case "state": result=state();break;
+                    case "campusShortcut":{
+                        String action=a.getString("action");
+                        if(!java.util.Arrays.asList("unicode","scan").contains(action))throw new IOException("未知的校园功能");
+                        final String pkg="edu.sjtu.infoplus.taskcenter";
+                        Intent link=new Intent(Intent.ACTION_VIEW,Uri.parse("taskcenter://edu.sjtu.push/"+action)).setPackage(pkg);
+                        try{startActivity(link);result=true;}
+                        catch(ActivityNotFoundException unavailable){
+                            Intent launcher=getPackageManager().getLaunchIntentForPackage(pkg);
+                            if(launcher==null)throw new IOException("请先安装交我办");
+                            startActivity(launcher);result=false;
+                        }
+                        break;
+                    }
+                    case "campusConnect":{
+                        String start=a.getString("start");
+                        runOnUiThread(()->{
+                            if(calendarCall!=-1||owner!=web||!verified){reply(call,null,new IOException("请先完成当前学校登录"));return;}
+                            calendarCall=call;calendarOwner=Vault.prefs(MainActivity.this).getString("user","");calendarStart=start;
+                            startActivityForResult(new Intent(MainActivity.this,CampusCalendarActivity.class),34);
+                        });return;
+                    }
+                    case "campusEvents":{
+                        if(!verified||!Vault.prefs(MainActivity.this).getString("user","").equals(Vault.prefs(MainActivity.this).getString("calendarOwner","-")))
+                            throw new IOException("请先连接当前账号的交我办日程");
+                        result=CampusCalendar.events(a.getString("start"));break;
+                    }
                     case "aiConfig": result=AiClient.config(MainActivity.this);break;
                     case "aiConfigure": result=AiClient.configure(MainActivity.this,a);break;
-                    case "aiChat": result=AiClient.chat(MainActivity.this,a);break;
+                    case "aiChat": result=AiClient.chat(MainActivity.this,a, chunk->AiClient.progress(owner,a,chunk));break;
                     case "aiSnapshot":
                     case "aiPasteImage":{
                         runOnUiThread(()->{
@@ -390,6 +419,18 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==34&&calendarCall!=-1){
+            final int token=calendarCall;calendarCall=-1;final String start=calendarStart,user=calendarOwner;final WebView target=web;
+            if(result!=RESULT_OK){replyTo(target,token,null,new IOException("已取消日程连接"));return;}
+            io.execute(()->{try{
+                JSONArray rows=CampusCalendar.events(start);
+                synchronized(accountLock){
+                    if(!verified||!user.equals(Vault.prefs(this).getString("user","")))throw new IOException("学校账号已切换");
+                    Vault.prefs(this).edit().putString("calendarOwner",user).apply();
+                }
+                replyTo(target,token,rows,null);
+            }catch(Exception error){replyTo(target,token,null,error);}});return;
+        }
         if(request==31){if(result==RESULT_OK && data!=null)collect(data);
             try{reply(pickerCall,files(),null);}catch(Exception e){reply(pickerCall,null,e);}}
         if(request==32){

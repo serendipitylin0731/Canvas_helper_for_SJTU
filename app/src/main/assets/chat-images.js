@@ -27,26 +27,14 @@ window.ChatImages = (() => {
     });
   }
   async function pasted(blob) {
-    if(!blob || !['image/png','image/jpeg','image/webp','image/gif','image/bmp'].includes(blob.type))throw Error('请复制一张截图后再粘贴');
+    if(!blob || !['image/png','image/jpeg','image/webp','image/gif','image/bmp'].includes(blob.type))throw Error('请选择 PNG、JPEG、WebP、GIF 或 BMP 图片');
     if(blob.size>32*1024*1024)throw Error('图片过大，请截取较小的区域');
     // Data URLs also work in the offline Android WebView.
     const data=await new Promise((resolve,reject)=>{
-      const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('无法读取剪贴板图片'));reader.readAsDataURL(blob);
+      const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('无法读取图片文件'));reader.readAsDataURL(blob);
     });
     const img=await decode(data);
     return encode(img,{x:0,y:0,width:img.naturalWidth,height:img.naturalHeight});
-  }
-  async function clipboard(native,call) {
-    if(native)return (await call('aiPasteImage')).image;
-    if(navigator.clipboard?.read){
-      const items=await navigator.clipboard.read();
-      for(const entry of items){
-        const type=entry.types.find(t=>['image/png','image/jpeg','image/webp'].includes(t));
-        if(type)return pasted(await entry.getType(type));
-      }
-      throw Error('剪贴板里没有截图');
-    }
-    throw Error('请在问题框内使用系统粘贴或 Ctrl / ⌘ + V');
   }
   let library;
   function loadRenderer(){
@@ -148,5 +136,5 @@ window.ChatImages = (() => {
       dialog.addEventListener('close',()=>{signal.removeEventListener('abort',close);dialog.remove();frame.width=surface.width=1;resolve(answer);},{once:true});
     });
   }
-  return {snapshot,crop,clipboard,pasted};
+  return {snapshot,crop,pasted};
 })();
