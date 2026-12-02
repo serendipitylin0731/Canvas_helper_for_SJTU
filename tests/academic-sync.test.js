@@ -133,3 +133,99 @@ test('refresh reports content changes, retains failed sources, and ignores compl
   assert.equal(app.run("cache.has('outdated')"),false);
   assert.equal(app.run('notices.length'),3);
 });
+
+function agenda(app, platform) {
+  app.run(`state.platform='${platform}';
+    el=()=>({isConnected:true,append(){}});
+    button=()=>({});calendarControls(el(),'2026-12-02');
+    let visible=true;const active=()=>visible;
+    const fresh=new Map();fresh.imports=new Map();fresh.recoveries=[];
+  `);
+}
+
+test('refresh joins an automatic calendar read and handles both expired school sessions one at a time', async()=>{
+  let rejectCalendar, finishLogin;
+  const calls=[];
+  const app=student(async op=>{
+    calls.push(op);
+    if(op==='campusEvents')return new Promise((_,reject)=>{rejectCalendar=reject;});
+    if(op==='academicLogin')return new Promise(resolve=>{finishLogin=resolve;});
+    if(op==='campusConnect')return [];
+    if(op==='lessons'){
+      if(!calls.includes('academicLogin'))throw Error('请先连接当前账号的教务会话');
+      return {lessons:[{kcmc:'课程'}]};
+    }
+    throw Error(op);
+  });
+  agenda(app,'android');
+  app.run("schoolReader(async(active,live)=>{await readSchoolTerms(['2026-3'],active,live);return true;})");
+  app.run("const refreshControl={disabled:false,isConnected:true,setAttribute(){},removeAttribute(){}}");
+  const refresh=app.run('refreshPage(refreshControl)');
+  await new Promise(setImmediate);
+  assert.deepEqual(calls,['campusEvents','lessons']);
+  rejectCalendar(Error('交我办日历需要重新登录'));
+  await new Promise(setImmediate);
+  assert.deepEqual(calls,['campusEvents','lessons','academicLogin']);
+  finishLogin(true);await refresh;
+  assert.deepEqual(calls,['campusEvents','lessons','academicLogin','lessons','campusConnect']);
+  assert.equal(calls.filter(x=>x==='campusEvents').length,1);
+  assert.equal(calls.filter(x=>x==='campusConnect').length,1);
+  assert.equal(app.read('terms')['2026-3'].lessons[0].kcmc,'课程');
+});
+
+test('browser refresh offers both optional imports without prompting and applies the selected source',async()=>{
+  let imports=0;const calls=[];
+  const app=student(async op=>{
+    calls.push(op);
+    if(op==='academicImportOnly')return true;
+    if(op==='academicLogin'){imports++;return true;}
+    if(op==='lessons'){
+      if(!imports)throw Error('请先导入教务数据');
+      return {lessons:[{kcmc:'导入课程'}]};
+    }
+    throw Error(op);
+  });
+  agenda(app,'web');
+  app.run("schoolReader(async(active,live)=>{await readSchoolTerms(['2026-3'],active,live);return true;})");
+  await app.run('Promise.all(pageReaders.map(read=>read(fresh,active)))');
+  assert.deepEqual([...app.run('fresh.imports.keys()')],['交我办日程','教务课表']);
+  assert.deepEqual(calls,['academicImportOnly','lessons']);
+  await app.run("fresh.imports.get('教务课表')()");
+  assert.equal(imports,1);
+  assert.equal(app.read('terms')['2026-3'].lessons[0].kcmc,'导入课程');
+});
+
+test('offline timetable and canceled sign-in retain the last successful snapshot',async()=>{
+  let message='网络连接中断',logins=0;
+  const app=student(async op=>{
+    if(op==='lessons')throw Error(message);
+    if(op==='academicLogin'){logins++;return false;}
+    throw Error(op);
+  });
+  app.run("save('terms',{'2026-3':{lessons:[{kcmc:'上次的课'}]}});schoolReader((active,live)=>readSchoolTerms(['2026-3'],active,live))");
+  await assert.rejects(app.run('pageReaders[0](new Map(),()=>true)'),/网络连接中断/);
+  assert.equal(logins,0);message='请重新登录教学信息服务网';
+  app.run('const refresh=new Map();refresh.recoveries=[]');
+  assert.equal(await app.run('pageReaders[0](refresh,()=>true)'),false);
+  await assert.rejects(app.run('refresh.recoveries[0]()'),/已取消教务登录/);
+  assert.equal(logins,1);assert.equal(app.read('terms')['2026-3'].lessons[0].kcmc,'上次的课');
+});
+
+test('grades authentication waits for an earlier page’s silent calendar window without refreshing that calendar',async()=>{
+  let finishCalendar,authenticated=false;
+  const calls=[];
+  const app=student(async op=>{
+    calls.push(op);
+    if(op==='campusEvents')return new Promise(resolve=>{finishCalendar=()=>resolve([]);});
+    if(op==='academicLogin'){authenticated=true;return true;}
+    if(op==='scores'&&authenticated)return [];
+    throw Error('请重新登录教学信息服务网');
+  });
+  agenda(app,'desktop');
+  app.run("version++;pageReaders=[];schoolReader(()=>call('scores'),'grades');const refreshControl={disabled:false,isConnected:true,setAttribute(){},removeAttribute(){}}");
+  const refresh=app.run('refreshPage(refreshControl)');
+  await new Promise(setImmediate);
+  assert.deepEqual(calls,['campusEvents','scores']);
+  finishCalendar();await refresh;
+  assert.deepEqual(calls,['campusEvents','scores','academicLogin','scores']);
+});

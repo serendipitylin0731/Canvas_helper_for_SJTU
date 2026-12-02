@@ -239,6 +239,8 @@
       const user=account;if(submitting)throw Error('作业正在提交');await rpc(op,args);browserOwner='';await window.SchoolConnector?.disconnect(user).catch(()=>{});for(const k of ['academic','remind','notified'])local.removeItem(pref(user,k));
       connected=false;reminding=false;account='';authMode='';clearTimeout(scanTimer);return true;
     }
+    if(op==='academicImportOnly')return !isDesktop && authMode!=='localWindow' && !(await window.SchoolConnector?.available());
+    if(op==='academicSnapshot')return snapshot();
     if(['academicLogin','academicSession','resumeAcademic','scores','lessons'].includes(op)){
       if(isDesktop || authMode==='localWindow')return rpc(op,args);
       if(await window.SchoolConnector?.available()){

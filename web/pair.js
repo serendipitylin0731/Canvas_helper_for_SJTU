@@ -1,4 +1,7 @@
 'use strict';
+function updateMotion(){document.documentElement.classList.toggle('background-paused',document.hidden);}
+document.addEventListener('visibilitychange',updateMotion);
+updateMotion();
 document.querySelector('form').addEventListener('submit', async event => {
   event.preventDefault();
   const token = document.querySelector('#pair');

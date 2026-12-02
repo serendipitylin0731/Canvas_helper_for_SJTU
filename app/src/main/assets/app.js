@@ -2,6 +2,9 @@
 const M=Model, main=document.querySelector('#main'), topBar=document.querySelector('#top'), nav=document.querySelector('#tabs');
 const webWorkspace=document.body?.classList?.contains('web-workspace');
 const iconPaths={
+  campusCode:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM6.5 6.5h.01m11 0h.01m-11 11h.01M14 14h3v3h4m-7 4v-2m4 2h3',
+  sidebarOpen:'M3 4h18v16H3zM9 4v16m4-11 3 3-3 3',
+  scanCode:'M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3M2 12h20M8 8v1m4-3v3m4-2v2M8 15v2m4-2v3m4-3v1',
   sidebar:'M3 4h18v16H3zM9 4v16m7-11-3 3 3 3',book:'M3 4c3.4-.6 6.4.4 9 2.6C14.6 4.4 17.6 3.4 21 4v14c-3.4-.6-6.4.5-9 2.8C9.4 18.5 6.4 17.4 3 18Zm9 2.6v14M6.4 8.4l2.3 1.1m6.6 0 2.3-1.1',
   home:'m3 10 9-7 9 7v10h-6v-6H9v6H3z',calendar:'M4 6h16v15H4zM4 10h16M8 3v5m8-5v5m-9 6h3m3 0h3',
   grades:'M5 3h11l3 3v15H5zM8 16v-3m4 3V9m4 7v-5',settings:'M3 7h5m5 0h8M3 17h10m5 0h3M10.5 4.5a2.5 2.5 0 1 0 .01 0zm5 10a2.5 2.5 0 1 0 .01 0z',
@@ -68,7 +71,11 @@ function button(label,fn,cls='btn'){
   b.addEventListener('click',()=>Promise.resolve().then(fn).catch(e=>toast(e.message)));return b;
 }
 function ib(label,symbol,fn){const b=button('',fn,'icon-btn');b.setAttribute('aria-label',label);b.append(icon(symbol));return b;}
-function toast(msg){const t=document.querySelector('#toast');t.textContent=msg;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.textContent='',4500);}
+function toast(msg,openImport){
+  const t=document.querySelector('#toast');t.textContent=msg;clearTimeout(toastTimer);
+  if(openImport)t.append(button('导入文件',()=>{t.replaceChildren();return openImport();},'toast-import'));
+  toastTimer=setTimeout(()=>t.textContent='',openImport?12000:4500);
+}
 function call(op,args={}){
   return new Promise((resolve,reject)=>{const id=++seq;waiting.set(id,{resolve,reject});Device.invoke(id,op,JSON.stringify(args));});
 }
@@ -129,6 +136,7 @@ function updateMotion(){
 setInterval(()=>{if(activityVisible&&!document.hidden)campusForeground?.();},60000);
 window.appVisibility=visible=>{activityVisible=visible;updateMotion();};
 document.addEventListener('visibilitychange',updateMotion);
+if(document.hidden)updateMotion();
 function go(page,props={}){stack.push({page,...props});render();}
 function root(page){stack=[{page}];render();}
 window.back=()=>{
@@ -171,19 +179,49 @@ function updateSection(zone,paint){
   if(typeof afterMount==='function' && !keepUpload)afterMount();
   return true;
 }
+let schoolInteraction=Promise.resolve();
+function interactWithSchool(active,open){
+  const result=schoolInteraction.then(()=>active()?open():false);
+  schoolInteraction=result.catch(()=>{});
+  return result;
+}
+async function chooseSchoolImport(options,active){
+  if(!active())return;
+  let chosen;
+  if(options.size===1)chosen=options.values().next().value;
+  else{
+    const dialog=el('dialog','agenda-editor');
+    dialog.append(el('h2','','导入学校文件'));
+    for(const [label,importFile] of options)dialog.append(button(label,()=>{chosen=importFile;dialog.close();},'text-btn'));
+    dialog.append(button('关闭',()=>dialog.close()));
+    document.body.append(dialog);
+    await new Promise(resolve=>{dialog.onclose=resolve;dialog.showModal();});
+    dialog.remove();
+  }
+  if(chosen&&active())await chosen();
+}
 async function refreshPage(control){
   if(control.disabled)return;
   const ticket=version,owner=state.user,fresh=new Map();
   const active=()=>ticket===version && owner===state.user && control.isConnected;
-  fresh.isCurrent=active;
+  fresh.isCurrent=active;fresh.imports=new Map();fresh.recoveries=[];
   control.disabled=true;control.setAttribute('aria-busy','true');
   try{
     const results=await Promise.allSettled(pageReaders.map(read=>read(fresh,active)));
+    // A silent SSO attempt may still own the native school window. Finish all reads
+    // before opening a login, then retry only the source whose session expired.
+    if(fresh.recoveries.length&&active())await Promise.allSettled(campusReads.values());
+    for(const recover of fresh.recoveries){
+      if(!active())return;
+      results.push(...await Promise.allSettled([interactWithSchool(active,recover)]));
+    }
     if(!active())return;
     for(const [key,value] of fresh)cache.set(key,value);
     const changed=results.some(r=>r.status==='fulfilled'&&r.value);
     const failure=results.find(r=>r.status==='rejected');
-    toast(failure?(changed?'部分内容已更新 · ':'刷新未完成 · ')+failure.reason.message:changed?'更新完成':'已经是最新版');
+    const notice=failure?(changed?'部分内容已更新 · ':'刷新未完成 · ')+failure.reason.message:
+      changed?'更新完成':fresh.imports.size?'已核对现有数据，可导入学校文件':'已经是最新版';
+    toast(notice,fresh.imports.size?()=>interactWithSchool(active,()=>chooseSchoolImport(fresh.imports,active)):null);
   }finally{control.disabled=false;control.removeAttribute('aria-busy');}
 }
 function loading(host,fn,pendingHeader){
@@ -227,18 +265,27 @@ function ask(title,body,yes){
 function workspaceHeader(route){
   const guest=state.supportsSSO && !state.connected;
   document.body.dataset.view=guest?'signin':'workspace';
+  const brandRow=document.querySelector('.workspace-brand-row');
+  brandRow.querySelector('.rail-toggle')?.remove();
   if(guest){
     if(stack.length>1)topBar.append(button('返回登录',()=>window.back(),'back'));
     return;
   }
-  const toggle=ib('收起侧栏','sidebar',()=>setRail(!document.body.classList.contains('rail-closed')));
+  const toggle=button('',()=>{
+    const closed=!document.body.classList.contains('rail-closed');
+    setRail(closed);toggle.focus({preventScroll:true});
+    try{localStorage.setItem('canvas-helper:rail',closed?'closed':'open');}catch(_){}
+  },'icon-btn rail-toggle');
+  toggle.setAttribute('aria-controls','workspace-rail');
   function setRail(closed){
     document.body.classList.toggle('rail-closed',closed);toggle.setAttribute('aria-expanded',String(!closed));
     toggle.setAttribute('aria-label',closed?'展开侧栏':'收起侧栏');toggle.title=toggle.getAttribute('aria-label');
-    try{localStorage.setItem('canvas-helper:rail',closed?'closed':'open');}catch(_){}
+    toggle.replaceChildren(icon(closed?'sidebarOpen':'sidebar'));
+    if(closed)topBar.prepend(toggle);else brandRow.append(toggle);
   }
-  toggle.classList.add('rail-toggle');toggle.setAttribute('aria-controls','workspace-rail');topBar.append(toggle);
-  try{setRail(localStorage.getItem('canvas-helper:rail')==='closed');}catch(_){}
+  let closed=document.body.classList.contains('rail-closed');
+  try{closed=localStorage.getItem('canvas-helper:rail')==='closed';}catch(_){}
+  setRail(closed);
   const trail=el('div','workspace-path');
   const parent=stack[0].page;
   const primary=tabs.find(([key])=>key===parent)?.[1]||'设置';
@@ -254,7 +301,8 @@ function workspaceHeader(route){
   label.setAttribute('aria-current','page');trail.append(label);topBar.append(trail);
 }
 function render(){
-  version++;pageReaders=[];academicViews=[];campusForeground=null;const r=current();main.replaceChildren();topBar.replaceChildren();nav.replaceChildren();window.scrollTo(0,0);
+  version++;pageReaders=[];academicViews=[];campusForeground=null;const r=current();
+  main.replaceChildren();topBar.replaceChildren();nav.replaceChildren();window.scrollTo(0,0);
   if(webWorkspace)workspaceHeader(r);
   else if(stack.length>1){const b=button('',()=>window.back(),'back');b.append(icon('back'),el('span','','返回'));topBar.append(b);}
   else {const brand=el('div','brand'),mark=el('span','brand-mark');mark.append(icon('book'));brand.append(mark,el('span','','Canvas Helper'));topBar.append(brand);}
@@ -618,6 +666,13 @@ function dashboardTasks(host){
 function home(){
   const today=M.dateKey(),d=new Date(today+'T12:00:00+08:00');
   heading(main,'今日概览',d.toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai',month:'long',day:'numeric',weekday:'long'}));
+  const shortcuts=el('div','campus-shortcuts');
+  shortcuts.setAttribute('role','group');shortcuts.setAttribute('aria-label','校园快捷入口');
+  for(const [label,symbol,action] of [['思源码','campusCode',openCampusCode],['扫一扫','scanCode',scanPicture]]){
+    const shortcut=button('',action,'campus-shortcut');
+    shortcut.append(icon(symbol),el('span','',label));shortcuts.append(shortcut);
+  }
+  main.append(shortcuts);
   let tasksHost=main,scheduleHost=main;
   if(webWorkspace){
     const dashboard=el('div','workspace-dashboard');
@@ -626,7 +681,7 @@ function home(){
   }
   dashboardTasks(tasksHost);
   section(scheduleHost,'今日日程',null,'查看本周',()=>root('schedule'));
-  calendarControls(scheduleHost,today,true);
+  calendarControls(scheduleHost,today);
   lessonSection(scheduleHost,today,false);
 }
 function courseList(r){
@@ -881,7 +936,7 @@ function schedule(r){
   if(r.only)controls.append(button('显示整周',()=>move(date),'text-btn'));
   main.append(controls);
   if(r.only)weekStrip(main,date,selectDay);
-  calendarControls(main,date,false);
+  calendarControls(main,date);
   lessonSection(main,date,!r.only,true,selectDay);
   main.append(button('教学校历与学期起点',()=>go('anchors'),'text-btn'));
 }
@@ -979,8 +1034,33 @@ function timeline(host,date,week,events,selectDay){
   view.append(grid);host.append(view);
 }
 let qrDecoder;
+function mobileCampusDevice(){
+  return state.platform==='android'||(state.platform==='web'&&
+    (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)));
+}
+async function openCampusCode(){
+  if(state.platform==='android'){
+    if(!await call('campusShortcut',{action:'unicode'}))toast('已打开交我办，请点「思源码」');
+    return;
+  }
+  const dialog=el('dialog','campus-code-help'),title=el('h2','','思源码');
+  dialog.setAttribute('aria-label','思源码');
+  const guide=el('a','text-btn','设置手机桌面快捷方式');
+  guide.href='https://net.sjtu.edu.cn/info/1315/4688.htm';guide.target='_blank';guide.rel='noopener noreferrer';
+  const actions=el('footer'),close=button('关闭',()=>dialog.close());
+  const launch=el('a','btn primary','打开交我办思源码');
+  launch.href='taskcenter://edu.sjtu.push/unicode';
+  const mobile=mobileCampusDevice();
+  if(mobile)actions.append(launch);
+  actions.append(close);
+  dialog.append(title,el('p','','在手机交我办首页点「思源码」，即可出示本人的校园码。'),guide,actions);
+  dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal();
+  if(mobile)launch.click();
+}
 async function scanPicture(){
-  const dialog=el('dialog','agenda-editor'),form=el('div'),status=el('p','half-note','拍摄清晰的二维码，或从相册选择图片。');
+  const mobile=mobileCampusDevice();
+  const dialog=el('dialog','agenda-editor'),form=el('div'),status=el('p','half-note',mobile?'拍摄清晰的二维码，或从相册选择图片。':'选择含有二维码的图片或截图。');
+  dialog.setAttribute('aria-label','扫一扫');
   status.setAttribute('role','status');
   const result=el('pre','qr-result');let generation=0;
   function picker(label,camera){
@@ -1009,80 +1089,83 @@ async function scanPicture(){
     };
     form.append(input,button(label,()=>input.click(),'text-btn'));
   }
-  form.append(el('h2','','扫一扫'));picker('拍照扫码',true);picker('从相册识别',false);
+  form.append(el('h2','','扫一扫'));
+  if(mobile)picker('拍照扫码',true);
+  picker(mobile?'从相册识别':'选择二维码图片',false);
   if(state.platform==='android')form.append(button('使用交我办扫一扫',async()=>{dialog.close();if(!await call('campusShortcut',{action:'scan'}))toast('已打开交我办，请点「扫一扫」');},'text-btn'));
   form.append(status,result,button('关闭',()=>dialog.close()));dialog.append(form);document.body.append(dialog);
   dialog.onclose=()=>{generation++;dialog.remove();};dialog.showModal();
 }
 
-function calendarControls(host,date,home){
+function calendarControls(host,date){
   const tools=el('div','agenda-tools');host.append(tools);
-  if(!home)tools.append(button('同步教务课表',()=>syncPortal('schedule'),'text-btn'));
   if(!state.connected)return;
   const first=M.monday(date),owner=state.user;
   const automatic=state.platform!=='web'||state.authMode==='localWindow';
-  const label=automatic?'同步交我办日程':'导入交我办日程';
-  const buttonSync=button(label,()=>automatic?sync(true):importCampusWeek(owner,first,storeWeek),'text-btn');
-  tools.append(button('添加日程',()=>editEvent(date),'text-btn'),buttonSync);
-  if(home&&state.platform==='android'){
-    tools.append(button('思源码',async()=>{if(!await call('campusShortcut',{action:'unicode'}))toast('已打开交我办，请点「思源码」');},'text-btn'));
-  }
-  if(home&&(state.platform==='android'||matchMedia('(pointer:coarse)').matches))tools.append(button('扫一扫',scanPicture,'text-btn'));
-  let pending=null,lastAttempt=0,needsLogin=false;
+  tools.append(button('添加日程',()=>editEvent(date),'text-btn'));
+  const status=el('small','half-note');status.hidden=true;tools.append(status);
+  let pending=null,lastAttempt=0,needsLogin=false,connecting=false;
+  const reads=campusReads;
+  const active=()=>tools.isConnected&&state.user===owner&&reads===campusReads;
   function storeWeek(start,rows){
     const entries=M.campusEvents(rows,start,M.add(start,6)),weeks=stored('campusWeeks',{}),previous=weeks[start];
     if(JSON.stringify(previous)===JSON.stringify(entries))return false;
     weeks[start]=entries;save('campusWeeks',weeks);
     return academicViews.map(paint=>paint()).some(Boolean);
   }
-  function sync(manual){
+  function accept(rows){
+    if(!active())return false;
+    if(!Array.isArray(rows))throw Error('已取消交我办登录');
+    needsLogin=false;status.hidden=true;
+    return storeWeek(first,rows);
+  }
+  function readWeek(){
     if(pending)return pending;
-    const reads=campusReads;
-    const connect=manual&&needsLogin;
-    let read=connect?call('campusConnect',{start:first}):reads.get(first);
+    let read=reads.get(first);
     if(!read){
       read=call('campusEvents',{start:first}).finally(()=>reads.delete(first));
       reads.set(first,read);
     }
     lastAttempt=Date.now();
-    buttonSync.disabled=true;buttonSync.textContent='正在同步交我办日程…';
-    const active=()=>buttonSync.isConnected&&state.user===owner&&reads===campusReads;
-    pending=(async()=>{
-      try{
-        let rows;
-        try{rows=await read;}
-        catch(error){
-          if(!active())return false;
-          if(!manual||connect||!/登录|认证|连接交我办/.test(error.message))throw error;
-          rows=await call('campusConnect',{start:first});
-        }
-        if(!active())return false;
-        if(!Array.isArray(rows))throw Error('日程连接已取消');
-        const changed=storeWeek(first,rows);
-        needsLogin=false;buttonSync.textContent=label;buttonSync.removeAttribute('title');
-        if(manual)toast(changed?'交我办日程已更新':'交我办日程已经是最新版');
-        return changed;
-      }catch(error){
-        if(!active())return false;
-        needsLogin=/登录|认证|连接交我办/.test(error.message);
-        buttonSync.textContent=needsLogin?'登录交我办日程':'重试同步交我办日程';buttonSync.title=error.message;
-        throw error;
-      }finally{pending=null;buttonSync.disabled=false;}
-    })();
+    pending=read.then(accept).catch(error=>{
+      if(!active())return false;
+      needsLogin=schoolLoginRequired(error);
+      status.textContent=needsLogin?'交我办日程需要登录，点顶部刷新继续。':'交我办日程暂未更新，可点顶部刷新重试。';
+      status.hidden=false;throw error;
+    }).finally(()=>{pending=null;});
     return pending;
   }
+  pageReaders.push(async store=>{
+    if(!automatic){
+      store.imports.set('交我办日程',()=>importCampusWeek(owner,first,storeWeek,active));
+      return false;
+    }
+    if(!needsLogin||pending){
+      try{return await readWeek();}
+      catch(error){if(!needsLogin||!active())throw error;}
+    }
+    connecting=true;
+    store.recoveries.push(async()=>{
+      try{
+        if(!active())return false;
+        lastAttempt=Date.now();
+        return accept(await call('campusConnect',{start:first}));
+      }finally{connecting=false;}
+    });
+    return false;
+  });
   if(automatic){
-    pageReaders.push(()=>sync(false));
     campusForeground=()=>{
-      if(Date.now()-lastAttempt>=5*60000)sync(false).catch(()=>{});
+      if(!connecting&&Date.now()-lastAttempt>=5*60000)readWeek().catch(()=>{});
     };
-    sync(false).catch(()=>{});
+    readWeek().catch(()=>{});
   }
 }
-async function importCampusWeek(owner,first,onImport){
+async function importCampusWeek(owner,first,onImport,active){
   const response=await fetch('/web/campus-export.js');
   if(!response.ok)throw Error('日程导入工具无法载入');
   const code=(await response.text()).replace('__SELECTED_MONDAY__',first);
+  if(!active())return;
   const dialog=el('dialog','agenda-editor'),body=el('div'),link=el('a','text-btn','导出一周日程');
   link.href='javascript:'+encodeURIComponent(code);link.draggable=true;
   link.onclick=e=>{e.preventDefault();toast('将此链接拖到书签栏，在交大日历页面使用');};
@@ -1095,12 +1178,14 @@ async function importCampusWeek(owner,first,onImport){
       if(file.size>4*1024*1024)throw Error('日程文件过大');
       const data=JSON.parse(await file.text());
       if(data.format!=='sjtu-calendar-week-1'||!/^\d{4}-\d\d-\d\d$/.test(data.first)||M.monday(data.first)!==data.first||!Array.isArray(data.rows)||data.rows.some(r=>!r||typeof r!=='object'))throw Error('请选择交大日历导出的周日程文件');
-      if(owner!==state.user){dialog.close();return;}
+      if(owner!==state.user||!active()){dialog.close();return;}
       onImport(data.first,data.rows);dialog.close();toast('已导入 '+data.first+' 这一周的交我办日程');
     }catch(e){feedback.textContent=e.message;}
   };
   body.append(el('h2','','导入交我办日程'),el('p','','将「导出一周日程」拖到书签栏。在交大日历登录后点击书签，输入本周周一（'+first+'），再选择下载的文件。'),link,open,input,feedback,button('关闭',()=>dialog.close()));
-  dialog.append(body);document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
+  dialog.append(body);document.body.append(dialog);
+  await new Promise(resolve=>{dialog.onclose=resolve;dialog.showModal();});
+  dialog.remove();
 }
 
 function personalEvents(){
@@ -1143,7 +1228,7 @@ function lessonSection(host,date,week,schedulePage=false,selectDay){
     const all=[...local,...remote,...extras].filter(x=>week?(x.date>=first&&x.date<=last):x.date===date).sort((a,b)=>a.date.localeCompare(b.date)||a.sort-b.sort);
     if(!all.length && schedulePage){
       const linked=stored('scheduleAt','');
-      empty(content,linked?'这段时间没有日程。':'这段时间没有日程。同步教务课表后，可查看课程安排。');
+      empty(content,linked?'这段时间没有日程。':'这段时间还没有日程。点顶部刷新可读取课程安排。');
     }
     timeline(content,date,week,all,selectDay);
     if(problem)content.append(el('p','half-note','Canvas 课程日历读取失败 · '+problem));
@@ -1176,9 +1261,9 @@ function lessonSection(host,date,week,schedulePage=false,selectDay){
     const active=()=>ticket===version&&epoch===portalEpoch&&revision===scheduleRevision&&!syncing;
     readSchoolTerms(missing,active).then(()=>{if(ticket===version)paint();}).catch(()=>{});
   }
-  schoolReader(async active=>{
+  schoolReader(async(active,live)=>{
     const keys=M.termsForDates(date,week,stored('terms',{}),stored('anchors',{}));
-    await readSchoolTerms(keys,active);
+    await readSchoolTerms(keys,active,live);
     return active()&&paint();
   });
 }
@@ -1215,8 +1300,8 @@ function lessonPage(r){
       return active()&&present(events);
     });
   }else{
-    schoolReader(async active=>{
-      await readSchoolTerms([M.termKey(original.term)],active);
+    schoolReader(async(active,live)=>{
+      await readSchoolTerms([M.termKey(original.term)],active,live);
       return active()&&present(M.eventsForWeek(stored('terms',{}),stored('anchors',{}),original.date));
     });
   }
@@ -1229,7 +1314,7 @@ function paintSync(){
   if(syncMessage)box.append(el('div','loading',syncMessage));
   else if(resumingAcademic)box.append(el('div','loading','正在检查教务登录状态…'));
   else if(syncError && (current().page===syncKind || ['home','settings','anchors'].includes(current().page))){
-    const panel=el('div','error');panel.append(el('p','',syncError),button('重新登录并同步',()=>syncPortal(syncKind,true),'text-btn'));box.append(panel);
+    box.append(el('p','error',syncError));
   }
 }
 function syncStatus(message){syncMessage=message;paintSync();}
@@ -1237,23 +1322,48 @@ function termData(data){
   const start=String(data.start||'').slice(0,10);
   return {lessons:data.lessons,start:/^\d{4}-\d{2}-\d{2}$/.test(start)&&M.weekday(start)===0?start:''};
 }
-function schoolReader(read){
-  pageReaders.push(async(_store,visible)=>{
+function schoolLoginRequired(error){
+  return /需要(?:重新)?登录|请(?:先|重新)?登录|请.*完成.*登录|(?:会话|登录)已过期|请先连接(?:当前账号的教务会话|交我办日程)|请重新关联/.test(error.message);
+}
+function schoolReader(read,kind='schedule'){
+  pageReaders.push(async(store,visible)=>{
     if(syncing)throw Error('教务正在同步，请稍后再刷新');
     const epoch=portalEpoch;
     const active=()=>visible()&&epoch===portalEpoch;
     try{
-      const changed=await read(active);
-      if(visible()&&!active())throw Error('教务同步状态已改变，请再刷新一次');
-      return changed;
-    }catch(e){throw Error('教务 · '+e.message);}
+      if(state.platform==='web'&&state.authMode!=='localWindow'&&await call('academicImportOnly')){
+        if(!active())return false;
+        store.imports.set(kind==='grades'?'教务成绩':'教务课表',async()=>{
+          if(!active()||!await call('academicLogin',{kind})||!active())return;
+          const changed=await read(active,false);
+          if(active())toast(changed?'更新完成':'已经是最新版');
+        });
+        // Apply a file imported on another page without asking to import it again.
+        try{return await read(active,false);}
+        catch(error){if(/请先导入教务数据|导出文件未包含该学期/.test(error.message))return false;throw error;}
+      }
+      try{return await read(active,true);}
+      catch(error){
+        if(!active()||!schoolLoginRequired(error))throw error;
+        store.recoveries.push(async()=>{
+          try{
+            if(!active())return false;
+            const connected=await call('academicLogin',{kind});
+            if(!active())return false;
+            if(!connected)throw Error('已取消教务登录');
+            return await read(active,true);
+          }catch(error){if(!active())return false;throw Error('教务 · '+error.message);}
+        });
+        return false;
+      }
+    }catch(error){if(!active())return false;throw Error('教务 · '+error.message);}
   });
 }
-async function readSchoolTerms(keys,active){
+async function readSchoolTerms(keys,active,live=true){
   const updates={};
   for(const key of keys){
     const [year,part]=key.split('-').map(Number);
-    const record=await call('lessons',{year,part,live:true});
+    const record=await call('lessons',{year,part,live});
     if(!active())return;
     if(!Array.isArray(record?.lessons))throw Error('课表数据不完整');
     updates[key]=termData(record);
@@ -1264,7 +1374,7 @@ async function readSchoolTerms(keys,active){
   }
 }
 function academicChanged(){
-  if((!state.connected&&!academicViews.length)||current().page==='anchors')render();
+  if(!state.connected&&!academicViews.length)render();
   else{academicViews.forEach(paint=>paint());paintSync();}
 }
 async function restoreAcademic(){
@@ -1289,14 +1399,58 @@ async function restoreAcademic(){
     }
   }
 }
-async function syncPortal(kind,forceLogin=false){
+async function readSchoolHistory(active,live,progress,paint){
+  const now=M.dateKey(),yr=Number(now.slice(0,4)),mo=Number(now.slice(5,7));
+  const academicYear=mo>=9?yr:yr-1;
+  const currentTerm=academicYear+'-'+(mo>=9||mo===1?3:mo>=7?16:12);
+  const terms={...stored('terms',{})},failures=[];let done=0;
+  async function syncTerm(key){
+    progress('正在同步 '+M.termName(key)+'…');
+    try{
+      const [year,part]=key.split('-').map(Number),data=await call('lessons',{year,part,live});
+      if(!active())return false;
+      terms[key]=termData(data);
+      save('terms',terms);done++;academicActive=true;return true;
+    }catch(e){
+      failures.push(M.termName(key)+' '+e.message);
+      if(schoolLoginRequired(e)||(!done&&/权限/.test(e.message)))throw e;
+      return false;
+    }
+  }
+  if(await syncTerm(currentTerm)){
+    save('scheduleAt',new Date().toISOString());
+    progress('正在读取其他学期…');paint();
+  }
+  if(!active())return;
+  const [courseResult,scoreResult]=await Promise.allSettled([state.connected?allCourses():null,call('scores')]);
+  if(!active())return;
+  const keys=new Set(Object.keys(terms));
+  (courseResult.value?.courses||[]).forEach(c=>{const k=M.termKey(c.term?.name);if(k)keys.add(k);});
+  const scores=scoreResult.status==='fulfilled'?scoreResult.value:stored('officialGrades',[]);
+  for(const g of scores)if(/^\d{4}$/.test(g.xnm)&&['3','12','16'].includes(String(g.xqm)))keys.add(g.xnm+'-'+g.xqm);
+  // Include all three terms in known academic years, even when a term has no Canvas course.
+  const years=new Set([academicYear,...[...keys].map(k=>Number(k.split('-')[0]))]);
+  const first=Math.min(...years);
+  for(let y=first;y<=academicYear;y++)for(const p of [3,12,16])keys.add(y+'-'+p);
+  keys.delete(currentTerm);
+  for(const key of [...keys].sort(M.compareNames).reverse()){
+    if(!active())return;
+    await syncTerm(key);
+  }
+  if(!active())return;
+  if(!done)throw Error(failures[0]||'未读取到教务课表');
+  save('terms',terms);save('scheduleAt',new Date().toISOString());
+  if(scoreResult.status==='fulfilled'){save('officialGrades',scores);save('gradesAt',new Date().toISOString());}
+  save('syncErrors',failures);return failures;
+}
+async function syncPortal(kind){
   if(syncing){toast('正在同步教务数据');return;}
   const attempt=++portalEpoch;
   const active=()=>attempt===portalEpoch;
   resumingAcademic=false;syncing=true;syncKind=kind;syncError='';syncStatus('正在检查教务登录状态…');
   const finish=()=>{if(active() && ['home','schedule','grades','anchors','settings'].includes(current().page))academicChanged();};
   try{
-    if(forceLogin || !await call('academicSession',{kind})){
+    if(!await call('academicSession',{kind})){
       if(!active())return;
       syncStatus('等待学校登录…');
       if(!await call('academicLogin',{kind}))return;
@@ -1307,48 +1461,8 @@ async function syncPortal(kind,forceLogin=false){
       const scores=await call('scores');
       if(!active())return;save('officialGrades',scores);save('gradesAt',new Date().toISOString());academicActive=true;toast('已同步 '+scores.length+' 条教务成绩');return;
     }
-    const now=M.dateKey(),yr=Number(now.slice(0,4)),mo=Number(now.slice(5,7));
-    const academicYear=mo>=9?yr:yr-1;
-    const currentTerm=academicYear+'-'+(mo>=9||mo===1?3:mo>=7?16:12);
-    const terms={...stored('terms',{})},failures=[];let done=0;
-    async function syncTerm(key){
-      syncStatus('正在同步 '+M.termName(key)+'…');
-      try{
-        const [year,part]=key.split('-').map(Number),data=await call('lessons',{year,part});
-        if(!active())return false;
-        terms[key]=termData(data);
-        save('terms',terms);done++;academicActive=true;return true;
-      }catch(e){
-        failures.push(M.termName(key)+' '+e.message);
-        if(/登录/.test(e.message)||(!done && /权限/.test(e.message)))throw e;
-        return false;
-      }
-    }
-    if(await syncTerm(currentTerm)){
-      save('scheduleAt',new Date().toISOString());
-      syncStatus('正在读取其他学期…');finish();
-    }
-    if(!active())return;
-    const [courseResult,scoreResult]=await Promise.allSettled([state.connected?allCourses():null,call('scores')]);
-    if(!active())return;
-    const keys=new Set(Object.keys(terms));
-    (courseResult.value?.courses||[]).forEach(c=>{const k=M.termKey(c.term?.name);if(k)keys.add(k);});
-    const scores=scoreResult.status==='fulfilled'?scoreResult.value:stored('officialGrades',[]);
-    for(const g of scores)if(/^\d{4}$/.test(g.xnm)&&['3','12','16'].includes(String(g.xqm)))keys.add(g.xnm+'-'+g.xqm);
-    // Include all three terms in known academic years, even when a term has no Canvas course.
-    const years=new Set([academicYear,...[...keys].map(k=>Number(k.split('-')[0]))]);
-    const first=Math.min(...years);
-    for(let y=first;y<=academicYear;y++)for(const p of [3,12,16])keys.add(y+'-'+p);
-    keys.delete(currentTerm);
-    for(const key of [...keys].sort(M.compareNames).reverse()){
-      if(!active())return;
-      await syncTerm(key);
-    }
-    if(!active())return;
-    if(!done)throw Error(failures[0]||'未读取到教务课表');
-    save('terms',terms);save('scheduleAt',new Date().toISOString());
-    if(scoreResult.status==='fulfilled'){save('officialGrades',scores);save('gradesAt',new Date().toISOString());}
-    save('syncErrors',failures);toast(failures.length?'部分学期同步失败，可在学期起点页查看':'已同步教务课表');
+    const failures=await readSchoolHistory(active,false,syncStatus,finish);
+    if(active())toast(failures?.length?'部分学期同步失败，可在学期起点页查看':'已同步教务课表');
   }catch(e){if(active())syncError=e.message||'教务同步失败，可重试';}
   finally{if(active()){syncing=false;syncMessage='';finish();}}
 }
@@ -1356,17 +1470,33 @@ function anchorPage(){
   heading(main,'学期起点','教学校历');
   main.append(el('p','half-note','用校历第一周的周一换算排课日期。系统优先使用教务网提供的日期；可按校历修正。'));
   main.append(button('查看交大历年校历',()=>openWeb('https://jwc.sjtu.edu.cn/jxxl/lnxl.htm','历年校历'),'text-btn'));
-  const terms=stored('terms',{}),anchors=stored('anchors',{});
-  const keys=Object.keys(terms).filter(k=>terms[k].lessons.length);
-  if(!keys.length)empty(main,'同步教务课表后，有排课的学期会出现在这里。','同步教务课表',()=>syncPortal('schedule'));
-  const box=el('div','box');main.append(box);
-  keys.sort(M.compareNames).reverse().forEach(k=>{
-    const row=el('label','row-field'),input=el('input');row.append(el('span','',M.termName(k)));
-    input.type='date';input.value=anchors[k]||terms[k].start||M.starts[k]||'';
-    input.addEventListener('change',()=>{if(!input.value)return;if(M.weekday(input.value)!==0){toast('请选择第一周周一');input.value=anchors[k]||terms[k].start||M.starts[k]||'';return;}anchors[k]=input.value;save('anchors',anchors);toast('已更新学期起点');});
-    row.append(input);box.append(row);
+  const zone=el('div');main.append(zone);
+  const paint=()=>updateSection(zone,host=>{
+    const terms=stored('terms',{}),anchors=stored('anchors',{});
+    const keys=Object.keys(terms).filter(k=>terms[k].lessons.length);
+    if(!keys.length)empty(host,'点顶部刷新，查看有排课的学期。');
+    const box=el('div','box');host.append(box);
+    keys.sort(M.compareNames).reverse().forEach(k=>{
+      const row=el('label','row-field'),input=el('input');row.append(el('span','',M.termName(k)));
+      input.type='date';input.value=anchors[k]||terms[k].start||M.starts[k]||'';
+      input.addEventListener('change',()=>{if(!input.value)return;if(M.weekday(input.value)!==0){toast('请选择第一周周一');input.value=anchors[k]||terms[k].start||M.starts[k]||'';return;}anchors[k]=input.value;save('anchors',anchors);toast('已更新学期起点');});
+      row.append(input);box.append(row);
+    });
+    stored('syncErrors',[]).forEach(e=>host.append(el('p','half-note',e)));
   });
-  stored('syncErrors',[]).forEach(e=>main.append(el('p','half-note',e)));
+  academicViews.push(paint);paint();
+  schoolReader(async(active,live)=>{
+    const before=zone.viewSignature;
+    if(live)await readSchoolHistory(active,true,()=>{},paint);
+    else{
+      const data=await call('academicSnapshot');
+      if(!data||!active())return false;
+      save('terms',{...stored('terms',{}),...data.terms});save('syncErrors',[]);
+      save('scheduleAt',new Date().toISOString());scheduleRevision++;academicActive=true;
+    }
+    if(!active())return false;
+    paint();return before!==zone.viewSignature;
+  });
 }
 function workspaceGrades(host,rows){
   const box=el('div','box workspace-grades'),table=el('table');
@@ -1386,10 +1516,10 @@ function grades(){
   const zone=el('div');main.append(zone);
   const paint=()=>updateSection(zone,host=>{
     const rows=stored('officialGrades',[]);
-    if(!stored('gradesAt',''))empty(host,'登录教学信息服务网，查询各学期正式成绩。','登录并同步',()=>syncPortal('grades'));
+    if(!stored('gradesAt',''))empty(host,'点顶部刷新，查看各学期的教务成绩。');
     else{
       const note=el('p','half-note','上次同步 · '+exact(stored('gradesAt','')));note.dataset.syncTime='';
-      host.append(button('更新教务成绩',()=>syncPortal('grades'),'text-btn'),note);
+      host.append(note);
       if(!rows.length)empty(host,'教务网尚未公布成绩。');
       for(const [key,list] of groups(rows,x=>x.xnm+'-'+x.xqm)){
         list.sort((a,b)=>M.compareNames(a.kcmc||'',b.kcmc||''));
@@ -1403,14 +1533,14 @@ function grades(){
     }
   });
   academicViews.push(paint);paint();
-  schoolReader(async active=>{
-    const rows=await call('scores',{live:true});
+  schoolReader(async(active,live)=>{
+    const rows=await call('scores',{live});
     if(!active())return false;
     if(!Array.isArray(rows))throw Error('成绩数据不完整');
     gradeRevision++;academicActive=true;
     save('officialGrades',rows);save('gradesAt',new Date().toISOString());
     return paint();
-  });
+  },'grades');
 }
 function courseScores(r){
   loading(main,async store=>{
@@ -1448,9 +1578,6 @@ function settings(){
   const sw=button('',async()=>{
     apply(await call('remind',{on:!state.remind}));render();if(!state.notifications)toast('请在系统设置中允许 Canvas Helper 发送通知');
   },'switch');sw.setAttribute('role','switch');sw.setAttribute('aria-label','截止提醒');sw.setAttribute('aria-checked',String(state.remind));sw.append(el('span'));line.append(txt,sw);if(state.connected)box.append(line);
-  section(main,'数据来源');const links=el('div','box');main.append(links);
-  infoRow(links,'同步教务课表','教学信息服务网 · jAccount','calendar',()=>syncPortal('schedule'));
-  infoRow(links,'同步正式成绩','教学信息服务网 · jAccount','grades',()=>syncPortal('grades'));
   section(main,'课程 AI 助教');window.CourseAssistant?.settings(main,call);
   section(main,'账号');main.append(button('退出并清除本机数据',forgetAccount));
 }
