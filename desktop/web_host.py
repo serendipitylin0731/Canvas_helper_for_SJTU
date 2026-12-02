@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import threading
+import webbrowser
 from concurrent.futures import Future
 from importlib.util import find_spec
 from types import SimpleNamespace
@@ -247,7 +248,7 @@ def supported():
         return False
 
 
-def serve(app):
+def serve(app, *, open_browser=False):
     """Run on the GUI main thread. The HTTP server starts once the controller is ready."""
     if app.public or app.server_address[0] != "127.0.0.1":
         raise ValueError("本机学校登录窗口仅用于回环地址上的网页服务。")
@@ -261,13 +262,25 @@ def serve(app):
     windows = sys.platform == "win32"
     with tempfile.TemporaryDirectory(prefix="canvas-helper-web-", ignore_cleanup_errors=True) as profile:
         webview.settings["ALLOW_FILE_URLS"] = False
-        control = webview.create_window("Canvas Helper", html="<html></html>", hidden=True, focus=False)
+        address = f"http://127.0.0.1:{app.server_address[1]}/"
+        notice = (f'<meta charset="utf-8"><meta name="color-scheme" content="light dark">'
+                  f'<p>本机网页版已启动。关闭此窗口可退出。</p><p>{address}</p>')
+        control = webview.create_window("Canvas Helper · 本机网页版", html=notice, hidden=not open_browser,
+                                        focus=False, width=430, height=180, min_size=(320, 140), text_select=True)
+        if open_browser:
+            def close_school_windows():
+                for window in list(webview.windows):
+                    if window is not control:
+                        window.destroy()
+            control.events.closed += close_school_windows
         app.local_window = LocalWindow(control)
         started = threading.Event()
 
         def run_http():
             started.set()
             try:
+                if open_browser:
+                    threading.Thread(target=webbrowser.open, args=(address,), daemon=True).start()
                 app.serve_forever()
             finally:
                 control.destroy()

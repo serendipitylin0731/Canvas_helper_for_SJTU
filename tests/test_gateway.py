@@ -11,6 +11,7 @@ from web import VERSION
 from web.ai import RateWindow, ServiceError, payload
 from web.server import App
 from desktop.academic import lessons, grades
+from desktop.main import existing_local_workspace
 
 
 class ModelTests(unittest.TestCase):
@@ -168,8 +169,14 @@ class ServerTests(unittest.TestCase):
             "Content-Type": "application/json",
         }
         result = self.request("GET", "/", headers=headers)
-        headers["Cookie"] = result[1]["Set-Cookie"].split(";")[0]
-        self.assertIn(b'/web/bridge.js', result[2])
+        self.assertEqual(result[0], 200)
+        self.assertNotIn("Set-Cookie", result[1])
+        self.assertNotIn(b"<script", result[2])
+        self.assertIn(b'http://127.0.0.1:13333/', result[2])
+        self.assertIn(b'canvashelper://open', result[2])
+        self.assertIn(f"Canvas-Helper-{VERSION}-Web.zip".encode(), result[2])
+        self.assertEqual(self.request("GET", "/web/device.css", headers=headers)[0], 200)
+        self.assertEqual(len(self.app.sessions), 0)
         self.assertNotIn("配对码".encode(), result[2])
         self.assertTrue(json.loads(self.request("POST", "/api/device/state", {}, headers)[2])["hostedSSOUnavailable"])
         for path in ("/api/device/aiChat", "/api/ai/chat", "/api/device/api", "/api/pair"):
@@ -180,3 +187,10 @@ class ServerTests(unittest.TestCase):
             profile.assert_not_called()
         self.assertEqual(self.request("POST", "/api/device/loginSSO", {}, headers)[0], 409)
         self.assertFalse(json.loads(self.request("POST", "/api/device/state", {}, headers)[2])["connected"])
+
+    def test_launcher_only_reuses_a_local_workspace_with_a_school_window(self):
+        self.assertFalse(existing_local_workspace(self.port))
+        with patch.object(self.app, "local_window") as window:
+            window.pending.return_value = ""
+            window.owns.return_value = False
+            self.assertTrue(existing_local_workspace(self.port))

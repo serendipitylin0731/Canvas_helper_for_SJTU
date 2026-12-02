@@ -11,12 +11,13 @@ import mimetypes
 import os
 from pathlib import Path
 import secrets
+import socket
 import sys
 import threading
 import time
 from urllib.parse import parse_qs, urlsplit
 
-from . import VERSION, school
+from . import LOCAL_WEB_PORT, VERSION, school
 from .oauth import CanvasOAuth
 from . import browser_school
 from .ai import Gateway, SCHOOL_API, ServiceError, config_values
@@ -31,6 +32,7 @@ WEB_FILES = {
     "school-export.js",
     "campus-export.js",
     "layout.css",
+    "device.css",
     "portal-connector.js",
     "notify-worker.js",
     "mark.svg",
@@ -104,6 +106,12 @@ class Session:
 
 class App(ThreadingHTTPServer):
     daemon_threads = True
+
+    def server_bind(self):
+        if os.name == "nt":
+            self.allow_reuse_address = False
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
     def __init__(self, address, directory, settings, public="", desktop_store=None):
         self.directory = Path(directory)
@@ -397,6 +405,15 @@ class Handler(BaseHTTPRequestHandler):
             urlsplit(o).netloc for o in app.origins
         }:
             raise ServiceError(403, "无效的服务地址。")
+        if app.public and not app.oauth.configured and self.command in ("GET", "HEAD"):
+            if path in ("/", "/index.html"):
+                page = (WEB / "device.html").read_text(encoding="utf-8")
+                page = page.replace("{{release}}", RELEASE_ASSET).replace("{{port}}", str(LOCAL_WEB_PORT))
+                self.reply(200, page.encode(), "text/html; charset=utf-8")
+                return
+            if not path.startswith(("/api/", "/auth/")):
+                self.static(path)
+                return
         mobile = (
             path == "/api/ai/chat"
             and self.command == "POST"

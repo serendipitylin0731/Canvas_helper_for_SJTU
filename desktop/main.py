@@ -2,17 +2,60 @@
 
 import argparse
 import ctypes
+import errno
+from http.client import HTTPConnection, HTTPException
+import json
 from pathlib import Path
 import sys
 import tempfile
 import threading
 import time
+import webbrowser
 
 from desktop.windows_store import Credentials
 from desktop.academic import Academic
 from desktop.sso import Login
+from web import LOCAL_WEB_PORT
 from web.ai import config_values
 from web.server import App, data_directory
+
+
+def existing_local_workspace(port):
+    connection = HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        connection.request("POST", "/api/device/state", b"{}", {
+            "Content-Type": "application/json", "X-Canvas-Helper": "1",
+        })
+        response = connection.getresponse()
+        if response.status != 200 or response.headers.get_content_type() != "application/json":
+            return False
+        state = json.loads(response.read(8192))
+        return isinstance(state, dict) and state.get("platform") == "web" and state.get("localWindowSSO") is True
+    except (OSError, HTTPException, ValueError):
+        return False
+    finally:
+        connection.close()
+
+
+def open_local_web():
+    from desktop import web_host
+
+    directory = data_directory()
+    location = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path.cwd()
+    settings = config_values(location / ".env")
+    for name in ("CANVAS_CLIENT_ID", "CANVAS_CLIENT_SECRET"):
+        settings.pop(name, None)
+    try:
+        app = App(("127.0.0.1", LOCAL_WEB_PORT), directory, settings)
+    except OSError as error:
+        occupied = error.errno == errno.EADDRINUSE or getattr(error, "winerror", None) in (10048, 10013)
+        if not occupied or not existing_local_workspace(LOCAL_WEB_PORT):
+            raise
+        webbrowser.open(f"http://127.0.0.1:{LOCAL_WEB_PORT}/")
+        return 0
+    with app:
+        web_host.serve(app, open_browser=True)
+    return 0
 
 
 def capture_page(window):
@@ -34,6 +77,8 @@ def capture_page(window):
 
 
 def run():
+    if sys.argv[1:] == ["--open-local-web"]:
+        return open_local_web()
     if sys.argv[1:2] == ["--serve-web"]:
         from web.server import main
 
@@ -122,7 +167,7 @@ if __name__ == "__main__":
     except Exception as exc:
         if "--smoke-test" not in sys.argv and "--serve-web" not in sys.argv:
             message = (
-                "请先关闭已打开的 Canvas Helper。"
+                "本机端口已被占用，请关闭占用端口的程序再重试。"
                 if isinstance(exc, OSError) and getattr(exc, "winerror", None) == 10048
                 else "请检查 Microsoft Edge WebView2 运行时及本地配置。"
             )

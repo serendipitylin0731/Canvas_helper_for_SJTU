@@ -4,7 +4,7 @@ from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "1.5.6"
+VERSION = "1.5.7"
 
 
 def package():
@@ -39,6 +39,9 @@ def package():
         host = release / f"Canvas-Helper-{VERSION}-Windows-x64.exe"
         if host.is_file():
             archive.write(host, host.name)
+            archive.writestr("启动本机网页版.cmd", (
+                '@echo off\r\n"%~dp0' + host.name + '" --open-local-web\r\n'
+            ).encode("ascii"))
     if extension.is_dir():
         with ZipFile(
             release / f"Canvas-Helper-{VERSION}-Portal-Extension.zip", "w", ZIP_DEFLATED
