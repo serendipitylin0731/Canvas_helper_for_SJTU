@@ -52,16 +52,21 @@ test('portal period formats keep contiguous runs and gaps from cached semesters'
   ]);
   assert.equal(events[0].time,'第 1–2、4–6 节');
 });
-test('overlapping courses remain individually accessible and free periods stay empty',()=>{
-  const spans=(...ranges)=>ranges.map(([first,last])=>({first,last}));
-  const a={periods:spans([1,3],[11,13])},b={periods:spans([2,4])},c={periods:spans([3,3])},other={time:'全天'};
-  const {lanes,other:unslotted}=M.timetableDay([c,b,a,other]);
-  assert.equal(lanes.length,3);
-  assert.deepEqual(lanes.map(l=>l[3].lesson),[a,b,c]);
-  assert.equal(lanes[0][1],lanes[0][3]);
-  assert.ok(lanes.every(l=>!l[5]));
-  assert.ok(lanes.every(l=>l[13]===lanes[0][11]));
+test('weekly clock layout preserves separate course periods, overlapping events and the evening bell',()=>{
+  const periods=(...ranges)=>ranges.map(([first,last])=>({first,last}));
+  const a={title:'A',periods:periods([1,3],[11,13])},b={title:'B',periods:periods([2,4])};
+  const meeting={title:'社团',startMinute:600,endMinute:615},other={time:'全天'};
+  const {blocks,other:unslotted}=M.dayTimeline([meeting,b,a,other]);
+  assert.deepEqual(blocks.map(v=>[v.event.title,v.label,v.column,v.columns]),[
+    ['A','08:00–10:45',0,3],['B','08:55–11:40',1,3],['社团','10:00–10:15',2,3],['A','18:00–20:20',0,1]
+  ]);
   assert.deepEqual(unslotted,[other]);
+});
+test('short appointments keep exact time and separate labels at the bottom of the clock',()=>{
+  const {blocks}=M.dayTimeline([{title:'甲',startMinute:1376,endMinute:1378},{title:'乙',startMinute:1378,endMinute:1381}]);
+  assert.deepEqual(blocks.map(b=>[b.label,b.displayStart,b.displayEnd,b.column,b.columns]),[
+    ['22:56–22:58',1360,1380,0,2],['22:58–23:01',1360,1380,1,2]
+  ]);
 });
 
 test('assignment grades use earned points followed by possible points',()=>{

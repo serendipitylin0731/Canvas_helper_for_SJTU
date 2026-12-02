@@ -1,10 +1,13 @@
 (async()=>{
   if(location.origin!=='https://calendar.sjtu.edu.cn'){alert('请先打开交大日历并登录。');return;}
   try{
-    const now=new Date(Date.now()+8*3600000),offset=(now.getUTCDay()+6)%7;
-    now.setUTCDate(now.getUTCDate()-offset);
-    const first=now.toISOString().slice(0,10);now.setUTCDate(now.getUTCDate()+6);
-    const last=now.toISOString().slice(0,10);
+    const input=prompt('请输入要导出的一周中的任意日期（YYYY-MM-DD）','__SELECTED_MONDAY__');
+    if(input===null)return;
+    const date=new Date(input+'T00:00:00Z');
+    if(!/^\d{4}-\d\d-\d\d$/.test(input)||!Number.isFinite(+date)||date.toISOString().slice(0,10)!==input)throw Error('请输入有效日期');
+    date.setUTCDate(date.getUTCDate()-(date.getUTCDay()+6)%7);
+    const first=date.toISOString().slice(0,10);date.setUTCDate(date.getUTCDate()+6);
+    const last=date.toISOString().slice(0,10);
     const query=new URLSearchParams({startDate:first+' 00:00',endDate:last+' 23:59',weekly:'false',ids:''});
     const response=await fetch('/api/event/list?'+query,{credentials:'same-origin'});
     const data=await response.json();

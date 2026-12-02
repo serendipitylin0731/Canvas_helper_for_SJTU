@@ -119,30 +119,6 @@ const Model = (() => {
     }
     return events.sort((a,b)=>a.date.localeCompare(b.date)||a.sort-b.sort);
   }
-  function timetableDay(lessons){
-    const blocks=[],other=[];
-    for(const lesson of lessons){
-      if(!lesson.periods?.length)other.push(lesson);
-      else for(const range of lesson.periods)blocks.push({...range,lesson});
-    }
-    blocks.sort((a,b)=>a.first-b.first||b.last-a.last);
-    // Each lane records the block occupying each period. Conflicts get adjacent lanes.
-    const lanes=[[]];
-    for(const block of blocks){
-      let index=lanes.findIndex(column=>!column[block.first]);
-      if(index===-1){index=lanes.length;lanes.push([]);}
-      block.lane=index;
-      for(let p=block.first;p<=block.last;p++)lanes[index][p]=block;
-    }
-    // Give a class the full day width wherever neighbouring lanes are free for its entire run.
-    for(const block of blocks){
-      for(let j=block.lane+1;j<lanes.length;j++){
-        if(lanes[j].slice(block.first,block.last+1).some(Boolean))break;
-        for(let p=block.first;p<=block.last;p++)lanes[j][p]=block;
-      }
-    }
-    return {lanes,other};
-  }
   const minutes=(time)=>{const m=/^(\d{2}):(\d{2})$/.exec(time||'');return m&&+m[1]<24&&+m[2]<60?+m[1]*60+(+m[2]):null;};
   const clockLabel=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
   // Published SJTU bell schedule. Periods 11–13 taught continuously end at 20:20.
@@ -155,16 +131,20 @@ const Model = (() => {
       if(!ranges.some(([a,b])=>Number.isFinite(a)&&Number.isFinite(b)&&b>360&&a<1380)){other.push(event);continue;}
       for(const [a,b] of ranges){
         const start=Math.max(360,a),end=Math.min(1380,b);
-        if(end>start)blocks.push({event,start,end,label:!event.periods?.length&&!(event.endMinute>event.startMinute)?clockLabel(a):clockLabel(a)+'–'+clockLabel(b)});
+        if(!(end>start))continue;
+        // Reserve one readable text line for short events. Keep the actual interval for the time label and marker.
+        const displayEnd=Math.min(1380,Math.max(end,start+20)),displayStart=Math.min(start,displayEnd-20);
+        const label=!event.periods?.length&&!(event.endMinute>event.startMinute)?clockLabel(a):clockLabel(a)+'–'+clockLabel(b);
+        blocks.push({event,start,end,displayStart,displayEnd,label});
       }
     }
-    blocks.sort((a,b)=>a.start-b.start||b.end-a.end||compareNames(a.event.title,b.event.title));
+    blocks.sort((a,b)=>a.displayStart-b.displayStart||a.start-b.start||b.end-a.end||compareNames(a.event.title,b.event.title));
     let group=[],lanes=[];
     function finish(){for(const block of group)block.columns=lanes.length;group=[];lanes=[];}
     for(const block of blocks){
-      if(lanes.every(end=>end<=block.start))finish();
-      let col=lanes.findIndex(end=>end<=block.start);if(col<0)col=lanes.length;
-      lanes[col]=block.end;block.column=col;group.push(block);
+      if(lanes.every(end=>end<=block.displayStart))finish();
+      let col=lanes.findIndex(end=>end<=block.displayStart);if(col<0)col=lanes.length;
+      lanes[col]=block.displayEnd;block.column=col;group.push(block);
     }
     finish();return {blocks,other};
   }
@@ -236,6 +216,6 @@ const Model = (() => {
       title:row.assignment?.name||row.title||'控制面板事项',due:row.assignment?.due_at||row.due_at||row.assignment?.lock_at||row.lock_at||null}))
       .sort((a,b)=>(Date.parse(a.due)||Infinity)-(Date.parse(b.due)||Infinity)||compareNames(a.title,b.title));
   }
-  return {dayTimeline,minutes,clockLabel,campusEvents,dateKey,add,monday,weekday,starts,termKey,termName,weeks,due,eventsForWeek,termsForDates,timetableDay,distinct,courseFolder,todoRows,dateFmt,assignmentScore,assignmentListPath,assignmentStatus,deadline,compareNames,byName};
+  return {dayTimeline,minutes,clockLabel,campusEvents,dateKey,add,monday,weekday,starts,termKey,termName,weeks,due,eventsForWeek,termsForDates,distinct,courseFolder,todoRows,dateFmt,assignmentScore,assignmentListPath,assignmentStatus,deadline,compareNames,byName};
 })();
 if(typeof module!=='undefined')module.exports=Model;

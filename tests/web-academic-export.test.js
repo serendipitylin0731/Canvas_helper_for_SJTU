@@ -34,3 +34,28 @@ test('the grade export bookmark makes no requests on another site',async()=>{
   const {paths,data,alerts}=await run('https://example.test');
   assert.equal(paths.length,0);assert.equal(data,null);assert.ok(alerts.length);
 });
+
+test('campus calendar export uses the selected week across the year boundary',async()=>{
+  const script=fs.readFileSync(path.join(__dirname,'../web/campus-export.js'),'utf8').replace('__SELECTED_MONDAY__','2026-12-28');
+  let selected='2027-01-01',file;
+  const requests=[],alerts=[];
+  const env={
+    location:{origin:'https://calendar.sjtu.edu.cn'},Blob,URLSearchParams,setTimeout(){},
+    prompt(_message,initial){assert.equal(initial,'2026-12-28');return selected;},
+    alert:message=>alerts.push(message),
+    document:{createElement:()=>({click(){}})},URL:{createObjectURL(blob){file=blob;return 'blob:fixture';}},
+    fetch:async(path,options)=>{
+      requests.push(path);assert.equal(options.credentials,'same-origin');
+      return {ok:true,json:async()=>({success:true,data:{events:[{title:'讲座'}]}})};
+    }
+  };
+  await vm.runInNewContext(script,env);
+  assert.equal(requests.length,1);
+  const url=new URL(requests[0],env.location.origin);
+  assert.equal(url.pathname,'/api/event/list');
+  assert.equal(url.searchParams.get('startDate'),'2026-12-28 00:00');
+  assert.equal(url.searchParams.get('endDate'),'2027-01-03 23:59');
+  assert.deepEqual(JSON.parse(await file.text()),{format:'sjtu-calendar-week-1',first:'2026-12-28',rows:[{title:'讲座'}]});
+  for(selected of [null,'2027-02-30'])await vm.runInNewContext(script,env);
+  assert.equal(requests.length,1);assert.deepEqual(alerts,['请输入有效日期']);
+});

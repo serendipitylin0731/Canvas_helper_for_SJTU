@@ -54,7 +54,7 @@ window.coursePreviewChat=({course,courseName,title,host,readContext})=>{
   previewChat=source;updateAssistant(current());
   return ()=>{if(previewChat===source){assistant?.close();previewChat=previous;updateAssistant(current());}};
 };
-const tabs=[['home','首页','home'],['courses','课程','book'],['schedule','课表','calendar'],['grades','成绩','grades']];
+const tabs=[['home','首页','home'],['courses','课程','book'],['schedule','日程','calendar'],['grades','成绩','grades']];
 function el(tag,cls,text){
   const node=document.createElement(tag);if(cls)node.className=cls;if(text!=null)node.textContent=text;return node;
 }
@@ -155,14 +155,14 @@ function updateSection(zone,paint){
   for(const note of snapshot.querySelectorAll('[data-sync-time]'))note.textContent='';
   const signature=snapshot.outerHTML;
   if(signature===zone.viewSignature)return false;
-  const scroll=zone.querySelector('.timetable-scroll')?.scrollLeft||0;
+  const scroll=zone.querySelector('.agenda-scroll')?.scrollLeft||0;
   const upload=zone.querySelector('[data-upload]'),slot=next.querySelector('[data-upload]');
   const keepUpload=upload && slot && upload.dataset.upload===slot.dataset.upload;
   if(keepUpload)slot.replaceWith(upload);
   zone.className=next.className;
   zone.replaceChildren(...Array.from(next.childNodes));
   zone.viewSignature=signature;
-  if(scroll && zone.querySelector('.timetable-scroll'))zone.querySelector('.timetable-scroll').scrollLeft=scroll;
+  if(scroll && zone.querySelector('.agenda-scroll'))zone.querySelector('.agenda-scroll').scrollLeft=scroll;
   if(typeof afterMount==='function' && !keepUpload)afterMount();
   return true;
 }
@@ -244,7 +244,7 @@ function workspaceHeader(route){
       trail.append(button(courseName(previous.c),()=>window.back()),el('span','path-divider','/'));
     }
   }
-  const detail={course:'课程详情',assignment:'作业详情',lesson:'排课详情',anchors:'学期设置',settings:'设置',share:'提交作业'};
+  const detail={course:'课程详情',assignment:'作业详情',lesson:'日程详情',anchors:'学期设置',settings:'设置',share:'提交作业'};
   const label=el('span','',stack.length>1?(detail[route.page]||primary):primary);
   label.setAttribute('aria-current','page');trail.append(label);topBar.append(trail);
 }
@@ -284,7 +284,7 @@ function render(){
 const guestViews={
   home:['今日概览','连接 Canvas 后查看近期待办。'],
   courses:['我的课程','连接 Canvas 后查看课程、作业和文件。'],
-  schedule:['我的课表','登录教学信息服务网查看课表。'],
+  schedule:['本周日程','登录教学信息服务网查看课表。'],
   grades:['教务成绩','登录教学信息服务网查看各学期正式成绩。']
 };
 function guestPage(page){
@@ -304,7 +304,7 @@ function guestPage(page){
   }
   main.append(box);
   if(page==='home'){
-    section(main,'今日课表',null,'查看本周',()=>root('schedule'));
+    section(main,'今日日程',null,'查看本周',()=>root('schedule'));
     if(academicActive)lessonSection(main,M.dateKey(),false);
     else empty(main,'登录教学信息服务网查看今日课表。','登录教务',()=>syncPortal('schedule'));
   }
@@ -621,8 +621,7 @@ function home(){
   }
   dashboardTasks(tasksHost);
   section(scheduleHost,'今日日程',null,'查看本周',()=>root('schedule'));
-  const tools=el('div','agenda-tools');scheduleHost.append(tools);tools.append(button('添加日程',()=>editEvent(today),'text-btn'));
-  calendarControls(tools,today);
+  calendarControls(scheduleHost,today,true);
   lessonSection(scheduleHost,today,false);
 }
 function courseList(r){
@@ -866,15 +865,19 @@ function weekStrip(host,date,select){
 }
 function schedule(r){
   const date=r.date||M.dateKey(),mon=M.monday(date);
-  heading(main,'我的课表',mon+' 至 '+M.add(mon,6));
+  const thisWeek=mon===M.monday(M.dateKey());
+  heading(main,r.only?'当日日程':thisWeek?'本周日程':'周日程',r.only?date:mon+' 至 '+M.add(mon,6));
+  function selectDay(day){r.date=day;r.only=true;render();}
   const controls=el('div','week-controls');
   function move(d){r.date=d;r.only=false;render();}
   const dateInput=el('input');dateInput.type='date';dateInput.value=date;dateInput.setAttribute('aria-label','跳转日期');
   dateInput.addEventListener('change',()=>{if(dateInput.value)move(dateInput.value);});
   controls.append(ib('上一周','back',()=>move(M.add(date,-7))),dateInput,button('本周',()=>move(M.dateKey()),'text-btn'),ib('下一周','next',()=>move(M.add(date,7))));
-  main.append(controls);weekStrip(main,date,d=>{r.date=d;r.only=!(r.only&&d===date);render();});
-  section(main,r.only?'当天安排':'本周安排',null,r.only?'显示整周':'同步教务课表',r.only?()=>{r.only=false;render();}:()=>syncPortal('schedule'));
-  lessonSection(main,date,!r.only,true);
+  if(r.only)controls.append(button('显示整周',()=>move(date),'text-btn'));
+  main.append(controls);
+  if(r.only)weekStrip(main,date,selectDay);
+  calendarControls(main,date,false);
+  lessonSection(main,date,!r.only,true,selectDay);
   main.append(button('教学校历与学期起点',()=>go('anchors'),'text-btn'));
 }
 function clockMinute(timestamp){const d=new Date(Date.parse(timestamp)+8*3600000);return d.getUTCHours()*60+d.getUTCMinutes();}
@@ -902,91 +905,67 @@ async function calendarWeek(date,store=cache){
   return events;
 }
 function lessonIdentity(e){return JSON.stringify([e.id,e.course,e.url,e.section,e.code,e.term,e.weeks,e.adjusted]);}
-function lessonRow(e){
-  const b=button('',()=>go('lesson',{event:e}),'lesson'),body=el('div');
-  body.append(el('h3','',e.title),el('small','',[e.room||'地点未提供',e.teacher||'教师未提供'].join(' · ')));
-  b.dataset.lesson=lessonIdentity(e);b.append(el('span','clock',e.time),body);
-  return b;
+function agendaCard(event,time){
+  const card=button('',()=>go('lesson',{event}),'agenda-card');
+  card.dataset.lesson=lessonIdentity(event);
+  card.title=[event.title,event.date,time,event.room,event.teacher].filter(Boolean).join('，');
+  card.setAttribute('aria-label',card.title);
+  card.append(el('strong','',event.title),el('span','event-time',time));
+  if(event.room||event.teacher)card.append(el('small','event-place',[event.room,event.teacher].filter(Boolean).join(' · ')));
+  return card;
 }
-function timetable(host,date,week,byDate){
-  const first=week?M.monday(date):date,today=M.dateKey();
+function timeline(host,date,week,events,selectDay){
+  const first=week?M.monday(date):date;
   const days=Array.from({length:week?7:1},(_,i)=>{
-    const key=M.add(first,i);
-    return {key,...M.timetableDay(byDate.get(key)||[])};
+    const key=M.add(first,i),day=M.dayTimeline(events.filter(e=>e.date===key));
+    return {...day,key,lanes:day.blocks.reduce((n,b)=>Math.max(n,b.columns),1)};
   });
-  // SJTU's regular teaching day has 13 periods. Include any later periods supplied by the portal.
-  const last=Math.max(13,...days.flatMap(d=>d.lanes.map(l=>l.length-1)));
-  const viewport=el('div','timetable-scroll'),table=el('table',week?'timetable':'timetable single-day');
-  viewport.tabIndex=0;viewport.setAttribute('role','region');viewport.setAttribute('aria-label',week?'周课表':'日课表');
-  const axisGroup=el('colgroup','period-axis');table.append(axisGroup);
-  for(const day of days){
-    const group=el('colgroup'),lane=el('col');
-    lane.span=day.lanes.length;
-    if(week)lane.style.width=(95 / (days.length*day.lanes.length))+'%';
-    group.append(lane);table.append(group);
-  }
-  const head=table.createTHead().insertRow();
-  const axis=el('th','period-axis','节次');axis.scope='col';head.append(axis);
-  for(const day of days){
-    const th=el('th','calendar-day','周'+'一二三四五六日'[M.weekday(day.key)]);
-    th.colSpan=day.lanes.length;th.scope='colgroup';
-    if(day.key===today)th.setAttribute('aria-current','date');
-    const stamp=el('time','',day.key.slice(5).replace('-','/'));stamp.dateTime=day.key;
-    th.append(stamp);head.append(th);
-  }
-  const body=table.createTBody();
-  for(let p=1;p<=last;p++){
-    const row=body.insertRow(),label=el('th','period-axis',String(p).padStart(2,'0'));
-    label.scope='row';label.setAttribute('aria-label','第 '+p+' 节');row.append(label);
-    for(const {lanes} of days){
-      for(let i=0;i<lanes.length;){
-        const block=lanes[i][p],start=i;
-        while(i<lanes.length && lanes[i][p]===block)i++;
-        if(block && p!==block.first)continue; // The cell above spans this row.
-        const cell=row.insertCell();cell.colSpan=i-start;
-        if(!block)continue;
-        const lesson=block.lesson;
-        cell.rowSpan=block.last-block.first+1;cell.className='period-booked';
-        const card=button('',()=>go('lesson',{event:lesson}),'period-course');
-        card.dataset.lesson=lessonIdentity(lesson);card.append(el('strong','',lesson.title));
-        if(lesson.room)card.append(el('span','',lesson.room));
-        if(lesson.teacher)card.append(el('span','',lesson.teacher));
-        card.setAttribute('aria-label',[lesson.title,lesson.date,lesson.time,lesson.room,lesson.teacher].filter(Boolean).join('，'));
-        cell.append(card);
-      }
+  const view=el('div','agenda-scroll'),grid=el('div','agenda-grid');
+  view.tabIndex=0;view.setAttribute('role','region');view.setAttribute('aria-label',week?'一周日程时间线':'当日时间线');
+  grid.style.gridTemplateColumns='var(--clock-gutter) '+days.map(d=>'minmax(0,'+d.lanes+'fr)').join(' ');
+  grid.style.minWidth='calc(var(--clock-gutter) + '+(days.reduce((n,d)=>n+d.lanes,0)*6.25)+'rem)';
+  if(week){
+    grid.append(el('div','agenda-gutter agenda-week-head','时间'));
+    for(const day of days){
+      const head=button('',()=>selectDay(day.key),'agenda-week-head');
+      const stamp=el('time','',day.key.slice(5).replace('-','/'));stamp.dateTime=day.key;
+      head.append(el('strong','','周'+'一二三四五六日'[M.weekday(day.key)]),stamp);
+      head.setAttribute('aria-label','查看 '+day.key+' 日程');
+      if(day.key===M.dateKey())head.setAttribute('aria-current','date');
+      grid.append(head);
     }
   }
-  viewport.append(table);
-  const hasPeriods=days.some(day=>day.lanes[0].length>0);
-  if(hasPeriods)host.append(viewport);
-  const others=days.filter(d=>d.other.length);
-  if(others.length){
-    section(host,'其他日程');
-    for(const {key,other} of others){
-      if(week)host.append(el('p','half-note',key+' · 星期'+'一二三四五六日'[M.weekday(key)]));
-      const box=el('div','box');for(const lesson of other)box.append(lessonRow(lesson));host.append(box);
+  if(days.some(d=>d.other.length)){
+    grid.append(el('div','agenda-gutter agenda-other-label','其他'));
+    for(const day of days){
+      const cell=el('div','agenda-other');
+      for(const e of day.other)cell.append(agendaCard(e,e.time));
+      grid.append(cell);
     }
   }
-  if(!hasPeriods)host.append(viewport);
-}
-function timeline(host,events){
-  const {blocks,other}=M.dayTimeline(events);
-  if(other.length){const list=el('div','day-other');for(const e of other)list.append(lessonRow(e));host.append(list);}
-  const axis=el('div','day-axis');axis.setAttribute('aria-label','06:00 至 23:00 时间线');
+  const clock=el('div','agenda-gutter agenda-clock');
   for(let h=6;h<=23;h++){
-    const line=el('div','day-hour');line.style.top=((h-6)/17*100)+'%';
-    line.append(el('time','',String(h).padStart(2,'0')+':00'));axis.append(line);
+    const tick=el('time','day-hour',String(h).padStart(2,'0')+':00');
+    tick.style.top=((h-6)/17*100)+'%';clock.append(tick);
   }
-  const tracks=el('div','day-tracks');axis.append(tracks);
-  for(const b of blocks){
-    const e=b.event,card=button('',()=>go('lesson',{event:e}),'day-event');
-    card.style.top=(b.start-360)/1020*100+'%';card.style.height=(b.end-b.start)/1020*100+'%';
-    card.style.left=b.column/b.columns*100+'%';card.style.width=100/b.columns+'%';
-    card.dataset.lesson=lessonIdentity(e);
-    card.setAttribute('aria-label',[e.title,b.label,e.room].filter(Boolean).join('，'));
-    card.append(el('strong','',e.title),el('small','',[b.label,e.room,e.teacher].filter(Boolean).join(' · ')));tracks.append(card);
+  grid.append(clock);
+  for(const day of days){
+    const track=el('div','day-tracks');track.dataset.date=day.key;
+    for(const b of day.blocks){
+      const card=agendaCard(b.event,b.label),duration=b.displayEnd-b.displayStart;
+      card.classList.add('day-event');
+      if(duration<38)card.classList.add('compact-event');
+      else if(duration<55)card.classList.add('two-line-event');
+      card.style.top=(b.displayStart-360)/1020*100+'%';card.style.height=duration/1020*100+'%';
+      card.style.left=b.column/b.columns*100+'%';card.style.width=100/b.columns+'%';
+      // The accent line marks the exact interval even for one-minute appointments.
+      card.style.setProperty('--interval-top',((b.start-b.displayStart)/duration*100)+'%');
+      card.style.setProperty('--interval-height',((b.end-b.start)/duration*100)+'%');
+      track.append(card);
+    }
+    grid.append(track);
   }
-  host.append(axis);
+  view.append(grid);host.append(view);
 }
 let qrDecoder;
 async function scanPicture(){
@@ -1025,13 +1004,17 @@ async function scanPicture(){
   dialog.onclose=()=>{generation++;dialog.remove();};dialog.showModal();
 }
 
-function calendarControls(host,date){
+function calendarControls(host,date,home){
+  const tools=el('div','agenda-tools');host.append(tools);
+  if(!home)tools.append(button('同步教务课表',()=>syncPortal('schedule'),'text-btn'));
+  if(!state.connected)return;
   const first=M.monday(date),owner=state.user;
-  const buttonSync=button('同步交我办日程',()=>sync(true),'text-btn');host.append(buttonSync);
-  if(state.platform==='android'){
-    host.append(button('思源码',async()=>{if(!await call('campusShortcut',{action:'unicode'}))toast('已打开交我办，请点「思源码」');},'text-btn'));
+  const buttonSync=button('同步交我办日程',()=>sync(true),'text-btn');
+  tools.append(button('添加日程',()=>editEvent(date),'text-btn'),buttonSync);
+  if(home&&state.platform==='android'){
+    tools.append(button('思源码',async()=>{if(!await call('campusShortcut',{action:'unicode'}))toast('已打开交我办，请点「思源码」');},'text-btn'));
   }
-  if(state.platform==='android'||matchMedia('(pointer:coarse)').matches)host.append(button('扫一扫',scanPicture,'text-btn'));
+  if(home&&(state.platform==='android'||matchMedia('(pointer:coarse)').matches))tools.append(button('扫一扫',scanPicture,'text-btn'));
   let attempt=0;
   function storeWeek(start,rows){
     const entries=M.campusEvents(rows,start,M.add(start,6)),weeks=stored('campusWeeks',{}),previous=weeks[start];
@@ -1041,7 +1024,7 @@ function calendarControls(host,date){
   }
   async function sync(manual){
     if(manual&&state.platform==='web'&&state.authMode!=='localWindow'){
-      await importCampusWeek(owner,storeWeek);return false;
+      await importCampusWeek(owner,first,storeWeek);return false;
     }
     const id=++attempt;buttonSync.disabled=true;buttonSync.textContent='正在读取日程…';
     try{
@@ -1055,15 +1038,15 @@ function calendarControls(host,date){
       return change;
     }finally{if(id===attempt){buttonSync.disabled=false;buttonSync.textContent='同步交我办日程';}}
   }
-  if(stored('campusLinked',false)){
-    pageReaders.push(()=>sync(false));sync(false).catch(()=>{buttonSync.textContent='重新连接交我办日程';});
-  }
+  const connected=()=>stored('campusLinked',false) && !(state.platform==='web'&&state.authMode!=='localWindow');
+  pageReaders.push(()=>connected()?sync(false):false);
+  if(connected())sync(false).catch(()=>{buttonSync.textContent='重新连接交我办日程';});
 }
-async function importCampusWeek(owner,onImport){
+async function importCampusWeek(owner,first,onImport){
   const response=await fetch('/web/campus-export.js');
   if(!response.ok)throw Error('日程导入工具无法载入');
-  const code=await response.text();
-  const dialog=el('dialog','agenda-editor'),body=el('div'),link=el('a','text-btn','导出本周日程');
+  const code=(await response.text()).replace('__SELECTED_MONDAY__',first);
+  const dialog=el('dialog','agenda-editor'),body=el('div'),link=el('a','text-btn','导出一周日程');
   link.href='javascript:'+encodeURIComponent(code);link.draggable=true;
   link.onclick=e=>{e.preventDefault();toast('将此链接拖到书签栏，在交大日历页面使用');};
   const open=el('a','text-btn','打开交大日历');open.href='https://calendar.sjtu.edu.cn/ui/calendar';open.target='_blank';open.rel='noopener noreferrer';
@@ -1076,10 +1059,10 @@ async function importCampusWeek(owner,onImport){
       const data=JSON.parse(await file.text());
       if(data.format!=='sjtu-calendar-week-1'||!/^\d{4}-\d\d-\d\d$/.test(data.first)||M.monday(data.first)!==data.first||!Array.isArray(data.rows)||data.rows.some(r=>!r||typeof r!=='object'))throw Error('请选择交大日历导出的周日程文件');
       if(owner!==state.user){dialog.close();return;}
-      onImport(data.first,data.rows);dialog.close();toast('交我办日程已导入');
+      onImport(data.first,data.rows);dialog.close();toast('已导入 '+data.first+' 这一周的交我办日程');
     }catch(e){feedback.textContent=e.message;}
   };
-  body.append(el('h2','','导入交我办日程'),el('p','','将「导出本周日程」拖到书签栏。打开交大日历，登录后点击该书签，再选择下载的文件。'),link,open,input,feedback,button('关闭',()=>dialog.close()));
+  body.append(el('h2','','导入交我办日程'),el('p','','将「导出一周日程」拖到书签栏。在交大日历登录后点击书签，输入本周周一（'+first+'），再选择下载的文件。'),link,open,input,feedback,button('关闭',()=>dialog.close()));
   dialog.append(body);document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
 }
 
@@ -1111,7 +1094,7 @@ function editEvent(date,existing){
   d.showModal();name.focus();
 }
 
-function lessonSection(host,date,week,showTable=false){
+function lessonSection(host,date,week,schedulePage=false,selectDay){
   const zone=el('div');host.append(zone);
   let remote=[],problem='',sequence=0;
   const paint=()=>updateSection(zone,content=>{
@@ -1119,24 +1102,16 @@ function lessonSection(host,date,week,showTable=false){
     const first=M.monday(date),last=M.add(first,6);
     const extras=[...personalEvents(),...(stored('campusWeeks',{})[first]||[])];
     const all=[...local,...remote,...extras].filter(x=>week?(x.date>=first&&x.date<=last):x.date===date).sort((a,b)=>a.date.localeCompare(b.date)||a.sort-b.sort);
-    const byDate=new Map();all.forEach(e=>{if(!byDate.has(e.date))byDate.set(e.date,[]);byDate.get(e.date).push(e);});
-    if(!all.length && showTable){
+    if(!all.length && schedulePage){
       const linked=stored('scheduleAt','');
-      empty(content,linked?'这段时间没有排课。':'连接教学信息服务网，可查看教室、教师和节次。',linked?null:'同步教务课表',()=>syncPortal('schedule'));
+      empty(content,linked?'这段时间没有日程。':'这段时间没有日程。同步教务课表后，可查看课程安排。');
     }
-    if(showTable){
-      timetable(content,date,week,byDate);
-    }else if(!week){timeline(content,all);}
-    else for(const [d,rows] of byDate){
-      if(week)content.append(el('p','half-note',d+' · 星期'+'一二三四五六日'[M.weekday(d)]));
-      const box=el('div','box');content.append(box);
-      rows.forEach(e=>box.append(lessonRow(e)));
-    }
+    timeline(content,date,week,all,selectDay);
     if(problem)content.append(el('p','half-note','Canvas 课程日历读取失败 · '+problem));
     const terms=stored('terms',{}),anchors=stored('anchors',{});
     if(Object.keys(terms).some(k=>terms[k].lessons.length && !(anchors[k]||terms[k].start||M.starts[k])))
       content.append(button('有学期缺少第一周日期，点击补全',()=>go('anchors'),'text-btn'));
-    if(showTable && stored('scheduleAt','')){
+    if(schedulePage && stored('scheduleAt','')){
       const note=el('p','half-note','教务上次同步 · '+exact(stored('scheduleAt','')));
       note.dataset.syncTime='';content.append(note);
     }
@@ -1166,10 +1141,11 @@ function lessonSection(host,date,week,showTable=false){
 function lessonPage(r){
   const original=r.event,zone=el('div');main.append(zone);
   const show=e=>updateSection(zone,host=>{
-    if(!e){empty(host,'这项排课已从当天课表移除。');return;}
+    if(!e){empty(host,'这项日程已从当天移除。');return;}
     heading(host,e.title,e.source||e.term);
     const box=el('div','box');host.append(box);
-    for(const [k,v] of [['日期',e.date+(e.adjusted?'（校历调课）':'')],['时间',e.time],['地点',e.room||'未提供'],['授课教师',e.teacher||(e.source?'':'未提供')],['教学班',e.section],['教学周',e.weeks]]){
+    const teachingTimes=e.periods?.length?M.dayTimeline([e]).blocks.map(b=>b.label).join('、'):'';
+    for(const [k,v] of [['日期',e.date+(e.adjusted?'（校历调课）':'')],['时间',teachingTimes||e.time],['节次',teachingTimes?e.time:''],['地点',e.room||'未提供'],['授课教师',e.teacher||(e.source?'':'未提供')],['教学班',e.section],['教学周',e.weeks]]){
       if(!v)continue;const row=el('div','row-field');row.append(el('span','sub',k),el('strong','',v));box.append(row);
     }
     const c=courses.find(c=>c.id===e.course)||courses.find(c=>(c.name===e.title || (e.section && c.course_code===e.section)) && (!e.term||M.termName(M.termKey(c.term?.name))===e.term));
