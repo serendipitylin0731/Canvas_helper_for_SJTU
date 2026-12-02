@@ -9,3 +9,6 @@ local.properties
 *.keystore
 .local-run/
 /release/
+__pycache__/
+*.pyc
+/.ssh_server

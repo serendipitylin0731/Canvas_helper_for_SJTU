@@ -15,6 +15,36 @@ let academicActive=false, resumingAcademic=false, portalEpoch=0;
 const guestSchool=new Map();
 const waiting=new Map();
 const current=()=>stack[stack.length-1];
+const standaloneChat=typeof location!=='undefined' && location.hash==='#course-assistant';
+const assistant=window.CourseAssistant?.mount({call,standalone:standaloneChat});
+let previewChat=null;
+
+function updateAssistant(r){
+  let course=r.c;
+  if(r.page==='lesson')course=r.event?.course||courses.find(c=>c.name===r.event?.title)?.id;
+  const active=state.connected && course && ['course','assignment','lesson'].includes(r.page);
+  document.body.classList.toggle('with-course-chat',!!(active||previewChat));
+  if(previewChat){assistant?.setPage(previewChat);return;}
+  if(!active){assistant?.hide();return;}
+  const title=()=>main.querySelector('h1')?.textContent||courseName(course);
+  assistant?.setPage({user:state.user,course,courseName:courseName(course),title,
+    id:[r.page,r.a,r.tab].join('/'),
+    readContext:()=>{
+      if(current()!==r)throw Error('资料已切换，请重新选择当前页面。');
+      if(main.querySelector('.loading'))throw Error('资料正在读取，请稍后重试。');
+      // Only take the displayed course content. Form values, URLs and app settings stay on device.
+      const material=main.querySelector('[data-chat-material]')||main;
+      const selection=window.getSelection();
+      const selected=selection?.rangeCount && material.contains(selection.getRangeAt(0).commonAncestorContainer) ? selection.toString().trim() : '';
+      return {title:title(),text:(selected||material.innerText).slice(0,12000)};
+    }});
+}
+window.coursePreviewChat=({course,courseName,title,host,readContext})=>{
+  if(!state.connected||!course)return ()=>{};
+  const previous=previewChat, source={user:state.user,course,courseName,title,host,readContext};
+  previewChat=source;updateAssistant(current());
+  return ()=>{if(previewChat===source){assistant?.close();previewChat=previous;updateAssistant(current());}};
+};
 const tabs=[['home','首页','home'],['courses','课程','book'],['schedule','课表','calendar'],['grades','成绩','grades']];
 function el(tag,cls,text){
   const node=document.createElement(tag);if(cls)node.className=cls;if(text!=null)node.textContent=text;return node;
@@ -42,10 +72,17 @@ function memo(key,load){
 }
 function api(path,list=true){return memo((list?'L':'O')+path,()=>call('api',{path,list}));}
 function stored(k,fallback){
+  const portal=window.SchoolConnector?.cache(state.user);
+  if(portal)return portal.read(k,fallback);
   if(!state.user)return guestSchool.get(k)??fallback;
   try{return JSON.parse(localStorage.getItem('u'+state.user+k))??fallback;}catch(e){return fallback;}
 }
-function save(k,v){if(state.user)localStorage.setItem('u'+state.user+k,JSON.stringify(v));else guestSchool.set(k,v);}
+function save(k,v){
+  const portal=window.SchoolConnector?.cache(state.user);
+  if(portal)portal.write(k,v);
+  else if(state.user)localStorage.setItem('u'+state.user+k,JSON.stringify(v));
+  else guestSchool.set(k,v);
+}
 function resetAcademic(){
   portalEpoch++;academicActive=false;resumingAcademic=false;guestSchool.clear();
   syncing=false;syncError='';syncMessage='';
@@ -64,6 +101,7 @@ function root(page){stack=[{page}];render();}
 window.back=()=>{
   const dialog=document.querySelector('#confirm');
   if(dialog.open){dialog.close();return true;}
+  if(assistant?.close())return true;
   if(stack.length>1){stack.pop();render();return true;}
   if(current().page!=='home'){root('home');return true;}return false;
 };
@@ -119,6 +157,7 @@ function render(){
   if(['home','schedule','grades','settings','anchors'].includes(r.page)){
     const feedback=el('div');feedback.id='portal-feedback';main.prepend(feedback);paintSync();
   }
+  updateAssistant(r);
 }
 const guestViews={
   home:['今日概览','连接 Canvas 后查看近期待办。'],
@@ -160,8 +199,9 @@ async function restoreLogin(){
 async function forgetAccount(){
   if(signingIn||restoring)throw Error('正在登录，请稍候');
   if(syncing)throw Error('正在同步，请稍候');
-  if(!await ask('移除本机账号？','将清除本机保存的密钥、教务课表和成绩。','移除账号'))return;
+  if(!await ask('移除本机账号？','将清除本机保存的密钥、课程对话、教务课表和成绩。','移除账号'))return;
   const user=state.user;resetAcademic();await call('logout');
+  if(user)assistant?.clearUser(user);
   for(const k of ['terms','anchors','scheduleAt','officialGrades','gradesAt','syncErrors'])localStorage.removeItem('u'+user+k);
   cache.clear();courses=[];sharedFiles=[];loginError='';apply(await call('state'));root('home');
 }
@@ -172,7 +212,9 @@ function login(){
   const submit=el('button','btn primary wide','连接账号');submit.type='submit';
   const status=el('p','half-note');status.setAttribute('role','alert');
   const remind=el('label','login-remind'),check=el('input');check.type='checkbox';check.checked=state.hasSaved?state.remind:true;remind.append(check,el('span','','提醒我即将截止的作业'));
-  box.append(label,input,el('p','hint','在 Canvas 的「账户 → 设置」中生成访问密钥。密钥将加密保存在这台设备上。'),remind,submit,status);
+  const storageHint=document.querySelector('meta[name=canvas-desktop]')?'密钥由当前 Windows 用户加密保存在这台电脑上。':
+    document.querySelector('meta[name=canvas-web]')?'密钥保存在服务端的当前浏览器会话中，服务重启后需重新填写。':'密钥将加密保存在这台设备上。';
+  box.append(label,input,el('p','hint','在 Canvas 的「账户 → 设置」中生成访问密钥。'+storageHint),remind,submit,status);
   box.addEventListener('submit',async e=>{
     e.preventDefault();if(signingIn||restoring)return;if(!input.value.trim()){status.textContent='请输入访问密钥';return;}
     signingIn=true;submit.disabled=true;submit.textContent='正在验证…';status.textContent='';
@@ -201,7 +243,7 @@ function chip(t){
   const d=M.due(t),b=el('span','chip '+d.tone);b.dataset.due=t||'';b.append(icon('clock'),el('span','',d.label));return b;
 }
 function taskCard(host,item){
-  const b=button('',()=>item.a.id&&item.c?go('assignment',{c:item.c,a:item.a.id}):openWeb(item.url,item.title),'task');
+  const b=button('',()=>item.a.id&&item.c?go('assignment',{c:item.c,a:item.a.id}):openWeb(item.url,item.title,item.c),'task');
   b.append(el('div','meta',item.name),el('h3','',item.title),chip(item.due));host.append(b);
 }
 function home(){
@@ -258,7 +300,7 @@ function coursePage(r){
       const entry=tabs.find(t=>String(t.label).replace(/\s/g,'').includes('课堂视频新版')||(/课堂视频/.test(t.label)&&/新版/.test(t.label)));
       const tool=entry && /^context_external_tool_(\d+)$/.exec(entry.id);
       if(!tool)return host=>empty(host,'本课程未开放新版课堂视频。');
-      const args={course:r.c,tool:Number(tool[1])};
+      const args={course:r.c,courseName:courseName(r.c),tool:Number(tool[1])};
       const recordings=await memo('recordings/'+r.c,()=>call('recordings',args));
       return host=>{
         section(host,'课堂录播',recordings.length);
@@ -290,10 +332,10 @@ function coursePage(r){
 
 }
 function size(n){return n==null||n<0?'':n<1024?n+' B':n<1048576?(n/1024).toFixed(0)+' KB':(n/1048576).toFixed(1)+' MB';}
-function openFile(c,id){return call('file',{course:Number(c),id:Number(id)});}
-function openWeb(address,name){
+function openFile(c,id){return call('file',{course:Number(c),courseName:courseName(c),id:Number(id)});}
+function openWeb(address,name,course=current().c){
   const url=new URL(address,'https://oc.sjtu.edu.cn');if(url.protocol!=='https:')throw Error('仅支持 HTTPS 网页');
-  return call('web',{url:url.href,name});
+  return call('web',{url:url.href,name,...(course?{course,courseName:courseName(course)}:{})});
 }
 // Copy text and presentation elements only. The bridge is never exposed to course HTML or frames.
 function article(raw,c,canonical){
@@ -322,9 +364,10 @@ function assignmentPage(r){
   loading(main,async()=>{
     const a=await api('courses/'+r.c+'/assignments/'+r.a+'?include[]=submission',false);
     return host=>{
-      heading(host,a.name,courseName(r.c));host.append(chip(a.due_at),el('p','half-note','截止时间 · '+exact(a.due_at)));
-      section(host,'作业内容');if(a.description)host.append(article(a.description,r.c,a.html_url));else empty(host,'老师未填写作业说明。');
-      if(a.attachments?.length){section(host,'相关文件',a.attachments.length);const box=el('div','box');host.append(box);a.attachments.forEach(f=>infoRow(box,f.display_name||f.filename,size(f.size),'file',()=>openFile(r.c,f.id)));}
+      const material=el('div');material.dataset.chatMaterial='';host.append(material);
+      heading(material,a.name,courseName(r.c));material.append(chip(a.due_at),el('p','half-note','截止时间 · '+exact(a.due_at)));
+      section(material,'作业内容');if(a.description)material.append(article(a.description,r.c,a.html_url));else empty(material,'老师未填写作业说明。');
+      if(a.attachments?.length){section(material,'相关文件',a.attachments.length);const box=el('div','box');material.append(box);a.attachments.forEach(f=>infoRow(box,f.display_name||f.filename,size(f.size),'file',()=>openFile(r.c,f.id)));}
       const sub=a.submission||{};section(host,'我的提交');host.append(el('p','half-note',sub.submitted_at?'已提交 · '+exact(sub.submitted_at):sub.excused?'已免交':'尚未提交'));
       const scores=el('div','box');gradeRow(scores,'作业评分','',M.assignmentScore(a));host.append(scores);
       if(sub.attachments?.length){const box=el('div','box');host.append(box);sub.attachments.forEach(f=>infoRow(box,f.display_name||f.filename,'已提交附件','file',()=>openFile(r.c,f.id)));}
@@ -439,7 +482,7 @@ function lessonPage(r){
   }
   const c=courses.find(c=>c.id===e.course)||courses.find(c=>(c.name===e.title || (e.section && c.course_code===e.section)) && (!e.term||M.termName(M.termKey(c.term?.name))===e.term));
   if(c && state.connected)main.append(button('打开 Canvas 课程',()=>go('course',{c:c.id}),'text-btn'));
-  if(e.url)main.append(button('打开课程日历事件',()=>openWeb(e.url,e.title),'text-btn'));
+  if(e.url)main.append(button('打开课程日历事件',()=>openWeb(e.url,e.title,c?.id||e.course),'text-btn'));
 }
 let syncing=false, syncMessage='', syncError='', syncKind='';
 function paintSync(){
@@ -610,6 +653,7 @@ function settings(){
   section(main,'数据来源');const links=el('div','box');main.append(links);
   infoRow(links,'同步教务课表','教学信息服务网 · jAccount','calendar',()=>syncPortal('schedule'));
   infoRow(links,'同步正式成绩','教学信息服务网 · jAccount','grades',()=>syncPortal('grades'));
+  section(main,'课程 AI 助教');window.CourseAssistant?.settings(main,call);
   section(main,'账号');main.append(button('退出并清除本机数据',forgetAccount));
 }
 window.incoming=(path,msg)=>{incomingRoute=path;if(msg)toast(msg);handleIncoming();};
@@ -633,4 +677,16 @@ async function startApp(){
   }
   await call('ready');
 }
-startApp();
+window.openCourseAssistant=()=>{if(standaloneChat)assistant?.open();};
+async function startReaderChat(){
+  document.body.classList.add('chat-only');
+  try{
+    const page=await call('aiPage');
+    document.documentElement.classList.toggle('dark',!!page.dark);
+    assistant.setPage({...page,readContext:model=>call('aiContext',{model})});
+    assistant.open();
+  }catch(e){
+    document.body.classList.remove('chat-only');main.textContent=e.message||'未能打开课程助教';
+  }
+}
+if(standaloneChat)startReaderChat();else startApp();

@@ -19,6 +19,7 @@ import java.util.Locale;
 public final class RecordingPlayerActivity extends Activity {
     private final ArrayList<Track> tracks=new ArrayList<>();
     private final Handler clock=new Handler(android.os.Looper.getMainLooper());
+    private CourseAssistant assistant;
     private FrameLayout stage;
     private LinearLayout root, modes;
     private TextView status, elapsed;
@@ -37,6 +38,8 @@ public final class RecordingPlayerActivity extends Activity {
         Button back=Screen.button(this,"‹ 返回"); back.setOnClickListener(v->finish()); header.addView(back);
         TextView title=Screen.label(this,getIntent().getStringExtra("title"),16);
         title.setMaxLines(2);header.addView(title,new LinearLayout.LayoutParams(0,-2,1));root.addView(header);
+        long course=getIntent().getLongExtra("course",0);
+        if(course>0)assistant=new CourseAssistant(this,header,course,title.getText().toString(),this::sharePage);
         stage=new FrameLayout(this);stage.setBackgroundColor(Color.BLACK);root.addView(stage,new LinearLayout.LayoutParams(-1,0,1));
         status=Screen.label(this,"正在载入录播…",14);root.addView(status);
         progress=new SeekBar(this);root.addView(progress);
@@ -75,6 +78,14 @@ public final class RecordingPlayerActivity extends Activity {
             public void onStopTrackingTouch(SeekBar bar){seek(bar.getProgress());dragging=false;}
         });
         arrange();
+    }
+
+    private void sharePage(String model,CourseAssistant.Reply reply){
+        if(tracks.isEmpty() || !tracks.get(primary).ready){reply.fail("录播尚未就绪，请稍后重试");return;}
+        readPosition();
+        String info="播放位置 "+time(position)+"；主画面 · "+tracks.get(primary).name;
+        if(dual)info+="，小窗 · "+tracks.get(secondary).name;
+        PageCapture.image(this,stage,getIntent().getStringExtra("title"),info,model,reply);
     }
 
     private final class Track implements TextureView.SurfaceTextureListener {
@@ -300,5 +311,5 @@ public final class RecordingPlayerActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);
         out.putInt("primary",primary);out.putInt("secondary",secondary);out.putInt("ms",position);out.putBoolean("playing",playing);
         out.putBoolean("dual",dual);out.putFloat("left",left);out.putFloat("top",top);out.putString("saving",saving);}
-    @Override protected void onDestroy(){clock.removeCallbacksAndMessages(null);for(Track t:tracks)t.release();super.onDestroy();}
+    @Override protected void onDestroy(){if(assistant!=null)assistant.close();clock.removeCallbacksAndMessages(null);for(Track t:tracks)t.release();super.onDestroy();}
 }

@@ -13,6 +13,8 @@ import android.view.Gravity;
 import android.view.View;
 import android.webkit.*;
 import android.widget.*;
+import org.json.JSONObject;
+import org.json.JSONTokener;
 import java.io.*;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -22,7 +24,9 @@ import java.util.concurrent.Executors;
 public final class ReaderActivity extends Activity {
     private static final long MAX_PREVIEW_BYTES = 160L * 1024 * 1024;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private CourseAssistant assistant;
     private FrameLayout body;
+    private boolean remotePage;
     private LinearLayout bar;
     private String name, url, mime;
     private long id, course;
@@ -75,6 +79,7 @@ public final class ReaderActivity extends Activity {
                 menu.show();
             });
         }
+        if (course > 0) assistant = new CourseAssistant(this, bar, course, name, this::sharePage);
         body = new FrameLayout(this);
         root.addView(bar);
         root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -116,8 +121,53 @@ public final class ReaderActivity extends Activity {
         if (closed) return;
         failure("显示页面已中断，可重新打开文件或保存原件。", true);
     }
+    private void sharePage(String model, CourseAssistant.Reply reply) {
+        View material = body.getChildAt(0);
+        if (material == null) { reply.fail("当前资料尚未显示"); return; }
+        if (material == pdf) { pdf.share(name, model, reply); return; }
+        if (material == player) { player.share(name, model, reply); return; }
+        if (material != browser) { reply.fail("当前没有已打开的资料"); return; }
+        WebView page = browser;
+        boolean remote = remotePage;
+        if (remote && !AiAddress.courseMaterial(page.getUrl(), course)) {
+            reply.fail("可在课程资料页附上内容。此网页支持直接提问。"); return;
+        }
+        if (page instanceof ImageDocumentView) {
+            PageCapture.image(this, page, name, "", model, reply); return;
+        }
+        boolean office = page instanceof OfficeViewer;
+        String script;
+        try {
+            if (office) script = "window.officeChatContext ? window.officeChatContext() : null";
+            else try (InputStream code = getAssets().open("ai-visible-text.js")) {
+                script = Canvas.read(code, 20000);
+                // Check location inside the document too: a WebView may already be navigating to SSO.
+                if (remote) script = "(location.origin==='https://oc.sjtu.edu.cn' && /^\\/courses\\/" + course
+                    + "\\/(pages|assignments|files|modules|discussion_topics)(\\/|$)/.test(location.pathname)) ? " + script + " : ''";
+            }
+        } catch (Exception e) { reply.fail("无法读取当前页"); return; }
+        page.evaluateJavascript(script, value -> {
+            if (closed || page != browser || body.getChildAt(0) != page) { reply.fail("资料页面已切换"); return; }
+            if (remote && !AiAddress.courseMaterial(page.getUrl(), course)) { reply.fail("该网页无法附上内容"); return; }
+            String title = name, text = "";
+            try {
+                Object result = new JSONTokener(value).nextValue();
+                if (result instanceof JSONObject) {
+                    JSONObject selection = (JSONObject) result;
+                    title = selection.optString("title", name);
+                    text = selection.optString("text", "");
+                } else if (result instanceof String) text = (String) result;
+            } catch (Exception ignored) {}
+            if (!remote && (text.trim().isEmpty() || office && "qwen".equals(model))) {
+                PageCapture.image(this, page, title, text.trim().isEmpty() ? "" : AiMessage.limit(text, 12000), model, reply);
+            } else if (!text.trim().isEmpty()) PageCapture.text(title, text, reply);
+            else reply.fail("本页没有可分享的课程正文");
+        });
+    }
+
     private void web(String address) {
         if (address == null || !address.startsWith("https://")) { failure("缺少可打开的 HTTPS 地址"); return; }
+        remotePage = true;
         browser = new WebView(this);
         WebSettings settings = browser.getSettings();
         settings.setJavaScriptEnabled(true); settings.setDomStorageEnabled(true);
@@ -140,6 +190,7 @@ public final class ReaderActivity extends Activity {
     }
 
     private void loadFile() {
+        remotePage = false;
         status("正在打开文件…");
         PreviewFormat format = PreviewFormat.of(name, mime);
         mime = format.mime;
@@ -233,6 +284,7 @@ public final class ReaderActivity extends Activity {
     private void showText(String html) {
         browser = new WebView(this);
         WebSettings s = browser.getSettings();
+        s.setJavaScriptEnabled(true);
         s.setAllowFileAccess(false); s.setAllowContentAccess(false); s.setBlockNetworkLoads(true);
         s.setUseWideViewPort(true); s.setSupportZoom(true); s.setBuiltInZoomControls(true); s.setDisplayZoomControls(false);
         browser.setWebViewClient(new WebViewClient() {
@@ -313,6 +365,7 @@ public final class ReaderActivity extends Activity {
     }
     @Override protected void onDestroy() {
         closed = true;
+        if (assistant != null) assistant.close();
         if (browser != null) { body.removeView(browser); browser.destroy(); }
         if (player != null) player.close();
         if (pdf != null) pdf.close();

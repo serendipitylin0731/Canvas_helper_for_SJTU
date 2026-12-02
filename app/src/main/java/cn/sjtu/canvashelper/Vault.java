@@ -26,19 +26,28 @@ final class Vault {
     }
 
     static void save(Context c, String token, String user) throws Exception {
+        SharedPreferences.Editor editor = prefs(c).edit().putString("user", user);
+        encrypt(editor, "iv", "secret", token);
+        if (!editor.commit()) throw new java.io.IOException("设备存储空间不足");
+    }
+
+    static void encrypt(SharedPreferences.Editor editor, String ivKey, String dataKey, String value) throws Exception {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, key());
         String iv = Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP);
-        String data = Base64.encodeToString(cipher.doFinal(token.getBytes("UTF-8")), Base64.NO_WRAP);
-        if (!prefs(c).edit().putString("iv",iv).putString("secret",data).putString("user",user).commit())
-            throw new java.io.IOException("设备存储空间不足");
+        String data = Base64.encodeToString(cipher.doFinal(value.getBytes("UTF-8")), Base64.NO_WRAP);
+        editor.putString(ivKey, iv).putString(dataKey, data);
     }
 
     static String token(Context c) throws Exception {
         SharedPreferences p = prefs(c);
         if (!p.contains("secret")) throw new java.io.IOException("请先连接 Canvas 账号");
+        return decrypt(p, "iv", "secret");
+    }
+
+    static String decrypt(SharedPreferences p, String ivKey, String dataKey) throws Exception {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,Base64.decode(p.getString("iv",""),Base64.DEFAULT)));
-        return new String(cipher.doFinal(Base64.decode(p.getString("secret",""),Base64.DEFAULT)),"UTF-8");
+        cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,Base64.decode(p.getString(ivKey,""),Base64.DEFAULT)));
+        return new String(cipher.doFinal(Base64.decode(p.getString(dataKey,""),Base64.DEFAULT)),"UTF-8");
     }
 }

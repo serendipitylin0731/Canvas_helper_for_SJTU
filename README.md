@@ -1,8 +1,38 @@
 # Canvas Helper
 
-上海交通大学学生使用的 Android 客户端。首页汇总交大 Canvas 控制面板待办与当天排课，底部可以切换课程、周课表和成绩。支持 Android 8.0 及以上版本，建议使用已更新的 Android System WebView。
+面向上海交通大学学生的 Android、网页和 Windows 客户端。首页汇总交大 Canvas 控制面板待办与当天排课，底部可以切换课程、周课表和成绩。支持 Android 8.0 及以上版本，建议使用已更新的 Android System WebView。
 
 [下载安装包](https://github.com/serendipitylin0731/Canvas_helper_for_SJTU/releases/latest) · [交大 Canvas](https://oc.sjtu.edu.cn/) · [教学信息服务网](https://i.sjtu.edu.cn/)
+
+## 选择平台
+
+| 平台 | 打开方式 | 教务与提醒 |
+| --- | --- | --- |
+| Android 8.0 及以上 | 安装发布页的签名 APK，可直接覆盖更新 | 在 App 内登录教务，支持系统后台截止提醒 |
+| 网页 | 解压发布页的 Web ZIP，在解压目录运行下方命令，用浏览器打开本机地址 | 可在学校登录页导出课表和成绩后导入。本机 Chrome/Edge 还可安装配套教务扩展直接同步。截止提醒需授权通知并保持网页打开 |
+| Windows 10/11 x64 | 双击 Windows x64 EXE，使用系统的 Microsoft Edge WebView2 运行时 | 独立窗口内登录教务。Windows 用户凭证保护（DPAPI）保存 Canvas 密钥、可选个人 AI 密钥及已验证的教务会话。截止提醒需保持应用运行并允许通知 |
+
+网页使用 Python 3.10 或以上版本的标准库。在仓库根目录或 Web ZIP 的解压目录执行：
+
+```sh
+python3 -m web.server
+```
+
+Windows 也可使用 `py -3 -m web.server`。默认地址为 `http://127.0.0.1:8765/`。网页中输入的 Canvas 密钥仅留在当前浏览器对应的服务端内存会话，服务重启或会话过期后需重新输入。课程对话和已导入的教务数据按账号保存在浏览器本地。
+
+如需让本机网页直接读取教务，请在 Chrome 或 Edge 的扩展管理中打开开发者模式，选择「加载已解压的扩展程序」，指向 Web 包中的 `web/portal-extension` 或单独的扩展 ZIP 解压目录。打开 `http://127.0.0.1:8765/`，点击「同步教务课表」或「同步正式成绩」，按提示在学校页面完成登录与授权。其他浏览器可以用同步面板里的导出书签和 JSON 导入。
+
+## 课程 AI 助教
+
+进入任一课程、作业或应用内的资料预览后，点右下角「问 AI」。浮窗可收起，同一账号在同一门课中可以接着上次的问题提问。对话参考 TA_agent 的课程助教与资料引用方式。模型根据随本轮附上的材料解释内容，可引用资料标题、原文或可见页码。
+
+- 默认只发送问题和近期聊天记录。「附上当前页面」只对本条消息生效。作业可以附上说明，PDF、PPT、Word 和 Excel 可附当前页或所选视图中的资料。Qwen 还可以看截图与录播当前画面。外部网站的登录页不作为课程材料。
+- 选择 **DeepSeek V4 Flash · 对话**（`deepseek-chat`）、**DeepSeek V4 Flash · 推理**（`deepseek-reasoner`）或 **Qwen3.8-27B**（`qwen`）。两种 DeepSeek 使用文字，只有画面的材料请选择 Qwen。校方接口需在有访问权限的校园网或 VPN 环境中使用。[交大模型 API 文档](https://claw.sjtu.edu.cn/guide/sjtu-api/)
+- **使用自己的密钥**　在设置或对话窗口中的「连接」配置交大个人 AI 密钥。安卓直接连接学校，网页和桌面由其配套服务转发。Canvas 密钥与 AI 密钥分别配置。
+- **使用服务端密钥**　在运行网页服务的目录中创建 `.env`，设置 `API_BASE_URL=https://models.sjtu.edu.cn/api/v1` 和 `API_key=你的学校模型密钥`，再启动服务。Windows 独立版可读取 EXE 同目录的 `.env`。密钥不随代码、安装包或网页资源发布。
+- 网关对同一密钥执行每 60 秒最多 20 次请求的限制，并显示服务器的限流反馈。安卓直连、不同主机或其他客户端使用同一密钥时，合计次数以校方接口为准。一次提问只调用选中的一个模型。
+
+若让手机使用自己的网页服务，可在服务器配置 HTTPS 反向代理并保留外部 `Host`，以 `python3 -m web.server --public-origin https://你的服务域名` 启动。运行 `python3 -m web.server --show-pair-code` 可在自己的终端查看配对码。安卓选择「自建 Canvas Helper 服务」并填写 HTTPS 地址及配对码。远程网页也需要配对，配对码仅交给允许共用该服务的人。
 
 ## 首次使用
 
@@ -28,7 +58,7 @@
 
 ## 数据与权限
 
-Canvas 密钥经 Android Keystore 加密后保存在设备上。应用直接请求学校和学校返回的文件存储地址，存储服务收不到 Canvas 密钥。学生在学校网页内完成教务认证。设备只在选择文件和保存下载时使用系统授予的文件访问权限。构建过程无需学生密钥。仓库忽略本地 `.env`、签名密钥和构建产物。
+安卓的 Canvas 和 AI 密钥由 Android Keystore 加密后保存在设备上。应用直接请求学校和学校返回的文件存储地址，存储服务收不到 Canvas 密钥。学生在学校网页内完成教务认证。设备只在选择文件和保存下载时使用系统授予的文件访问权限。构建过程无需学生密钥。仓库忽略本地 `.env`、签名密钥和构建产物。
 
 ## 构建与测试
 
@@ -37,6 +67,7 @@ Canvas 密钥经 Android Keystore 加密后保存在设备上。应用直接请�
 ```sh
 ./gradlew :app:assembleDebug :app:lintDebug
 node --test --test-concurrency=1 tests/*.test.js
+python3 -m unittest discover -s tests -p 'test_*.py'
 ```
 
 调试 APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。GitHub Actions 在推送和拉取请求时执行上述检查并保存 APK。
@@ -53,3 +84,7 @@ adb shell am start -n cn.sjtu.canvashelper.test/cn.sjtu.canvashelper.ShareFixtur
 ```
 
 [Canvas 文件上传协议](https://developerdocs.instructure.com/services/canvas/basics/file.file_uploads) · [作业提交 API](https://developerdocs.instructure.com/services/canvas/resources/submissions)
+
+## 其他平台打包
+
+运行 `python3 scripts/package_web.py` 生成网页版及配套教务扩展的 ZIP。在 Windows x64 上安装 `desktop/requirements.txt`，运行 `py -3 desktop/build_windows.py` 生成自带 Python 的桌面 EXE。三个平台的分发产物均放在 Git 忽略的 `release/` 目录。

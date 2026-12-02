@@ -222,6 +222,38 @@ final class VerticalPdfReader extends ListView implements AutoCloseable {
         }
     }
 
+    void share(String name, String model, CourseAssistant.Reply reply) {
+        PageView selected = null;
+        int largest = 0;
+        for (int i = 0; i < getChildCount(); i++) {
+            PageView row = (PageView) getChildAt(i);
+            int pixels = row.visibleBottom() - row.visibleTop();
+            if (pixels > largest) { largest = pixels; selected = row; }
+        }
+        if (closed || selected == null || pageCount == 0) { reply.fail("当前 PDF 页尚未显示"); return; }
+        int index = selected.index;
+        String title = name + " · 第 " + (index + 1) + " 页";
+        Runnable image = () -> PageCapture.image((Activity) getContext(), this, title, "", model, reply);
+        if (android.os.Build.VERSION.SDK_INT < 35 || "qwen".equals(model)) {
+            image.run(); return;
+        }
+        // Serialize extraction with tile rendering; PdfRenderer only allows one page open at a time.
+        worker.execute(() -> {
+            StringBuilder text = new StringBuilder();
+            try (PdfRenderer.Page page = document.openPage(index)) {
+                for (android.graphics.pdf.content.PdfPageTextContent item : page.getTextContents()) {
+                    text.append(item.getText()).append('\n');
+                    if (text.length() >= 12000) break;
+                }
+            } catch (RuntimeException ignored) { /* The page may only contain a scan. */ }
+            main.post(() -> {
+                if (closed) return;
+                if (text.toString().trim().isEmpty()) image.run();
+                else PageCapture.text(title, text.toString(), reply);
+            });
+        });
+    }
+
     @Override public void close() {
         if (closed) return;
         closed = true;

@@ -134,7 +134,8 @@ public final class MainActivity extends Activity {
         if(!"https".equals(new URL(address).getProtocol()))throw new IOException("仅支持 HTTPS 地址");
         Intent i=new Intent(this,ReaderActivity.class).putExtra("mode",mode).putExtra("name",name)
             .putExtra("url",address).putExtra("mime",a.optString("mime","application/octet-stream"))
-            .putExtra("id",a.optLong("id")).putExtra("course",a.optLong("course"));
+            .putExtra("id",a.optLong("id")).putExtra("course",a.optLong("course"))
+            .putExtra("courseName",a.optString("courseName"));
         runOnUiThread(()->startActivity(i));
     }
     private static long id(JSONObject a,String key)throws Exception{
@@ -148,6 +149,9 @@ public final class MainActivity extends Activity {
                 JSONObject a=new JSONObject(args); Object result;
                 switch(op){
                     case "state": result=state();break;
+                    case "aiConfig": result=AiClient.config(MainActivity.this);break;
+                    case "aiConfigure": result=AiClient.configure(MainActivity.this,a);break;
+                    case "aiChat": result=AiClient.chat(MainActivity.this,a);break;
                     case "ready":runOnUiThread(()->{if(owner==web){ready=true;signal();pageVisibility();}});result=true;break;
                     case "resumeLogin":
                     case "login":{
@@ -214,7 +218,7 @@ public final class MainActivity extends Activity {
                         a.put("mime",f.optString("content-type","application/octet-stream"));
                         showReader("file",f.getString("display_name"),f.getString("url"),a);result=true;break;
                     }
-                    case "web":showReader("web",a.optString("name","Canvas"),a.getString("url"),new JSONObject());result=true;break;
+                    case "web":showReader("web",a.optString("name","Canvas"),a.getString("url"),a);result=true;break;
                     case "recordings":{
                         long c=id(a,"course");
                         Recordings session=new Recordings(new Canvas(Vault.token(MainActivity.this)),c,id(a,"tool"));
@@ -232,7 +236,8 @@ public final class MainActivity extends Activity {
                         }
                         JSONObject media=session.tracks(id(a,"recording"));
                         Intent player=new Intent(MainActivity.this,RecordingPlayerActivity.class)
-                            .putExtra("media",media.toString()).putExtra("title",a.optString("title","课堂录播"));
+                            .putExtra("media",media.toString()).putExtra("title",a.optString("title","课堂录播"))
+                            .putExtra("course",c).putExtra("courseName",a.optString("courseName"));
                         runOnUiThread(()->startActivity(player));
                         result=true;
                         break;

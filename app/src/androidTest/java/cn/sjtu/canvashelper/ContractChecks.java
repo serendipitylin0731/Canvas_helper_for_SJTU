@@ -29,6 +29,7 @@ public final class ContractChecks extends Instrumentation {
             Uri appLogin=Uri.parse("jaccount://login?uuid=fixture");
             require(AcademicLoginActivity.isAppHandoff("https://jaccount.sjtu.edu.cn/jaccount/jalogin",appLogin),"School app login handoff");
             require(!AcademicLoginActivity.isAppHandoff("https://unrelated.example/",appLogin),"Foreign app login handoff");
+            AiMessageChecks.run();
             checkJobPermission();
             Canvas api=new Canvas("fixture-token");
             require(api.list("courses").length()==2,"Missing page two");

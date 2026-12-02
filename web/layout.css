@@ -1,0 +1,10 @@
+@media (min-width: 860px) {
+  #top, main { max-width: 880px; }
+  #top { padding-top: 30px; }
+  main { padding-bottom: 110px; }
+  .mast { margin-top: 20px; }
+  .weekstrip { gap: 8px; }
+  .weekstrip .day { padding: 12px 0; }
+  .login-card { max-width: 620px; }
+  #tabs button { max-width: 200px; }
+}

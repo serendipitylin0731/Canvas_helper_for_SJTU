@@ -1,0 +1,28 @@
+.web-preview[open]{display:flex;flex-direction:column;gap:0;position:fixed;inset:0;width:min(1080px,100%);max-width:100%;height:min(94dvh,960px);max-height:100%;padding:0;margin:auto;overflow:hidden}
+.web-preview header{display:flex;gap:12px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--surface)}
+.web-preview header h2{font-size:16px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.web-preview a,.academic-import a{color:var(--accent);font-weight:600}
+.web-preview header .btn{padding:6px 12px}
+.preview-scroll{min-height:0;overflow:auto;overscroll-behavior:contain;flex:1;padding:14px;background:var(--paper);position:relative}
+.preview-scroll.office,.preview-scroll.media{display:flex;flex-direction:column;padding:0}
+.preview-scroll iframe{width:100%;height:100%;min-height:0;flex:1;border:0}
+.preview-scroll pre{white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.6 monospace;margin:0}
+.preview-scroll .sheet-wrap{overflow:auto}
+.preview-scroll table{border-collapse:collapse}
+.preview-scroll td,.preview-scroll th{border:1px solid var(--line);padding:5px 10px;white-space:pre-wrap}
+.preview-image{max-width:100%;max-height:100%;object-fit:contain;margin:auto;display:block}
+.preview-video{position:relative;flex:1;min-height:0;background:#080808;overflow:hidden}
+.preview-video video{width:100%;height:100%;object-fit:contain;position:absolute;inset:0}
+.preview-video video.inset{left:auto;bottom:auto;right:2%;top:3%;width:33%;height:32%;border:1px solid #fff;box-shadow:0 2px 8px #0009;background:#111;touch-action:none;cursor:move}
+.preview-media-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 12px}
+.preview-media-controls select{max-width:170px}
+.preview-pages{max-width:900px;margin:auto;display:grid;gap:8px}
+.preview-pdf-page{width:100%;aspect-ratio:0.707;margin:0;background:#fff;position:relative}
+.preview-pdf-page canvas{width:100%;height:100%;display:block}
+.preview-pdf-page figcaption{position:absolute;bottom:2px;right:4px;background:#fffc;color:#333;font-size:10px}
+.preview-video video[hidden]{display:none}
+.academic-import ol{padding-inline-start:22px}
+.academic-import li{margin:8px 0}
+.academic-import input{max-width:100%;margin-block:6px 14px}
+.academic-import p{margin-bottom:8px}
+@media(max-width:650px){.web-preview[open]{height:100dvh;border:0;border-radius:0}.web-preview header{padding:10px;gap:8px}}

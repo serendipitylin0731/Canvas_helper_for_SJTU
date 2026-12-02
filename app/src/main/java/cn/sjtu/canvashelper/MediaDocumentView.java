@@ -11,6 +11,7 @@ import java.util.Locale;
 /** Native streaming playback with the same accessible transport for audio and video attachments. */
 final class MediaDocumentView extends LinearLayout {
     private final VideoView video;
+    private final boolean audio;
     private final Button play;
     private final SeekBar progress;
     private final TextView clock;
@@ -31,6 +32,7 @@ final class MediaDocumentView extends LinearLayout {
 
     MediaDocumentView(Activity a, Uri source, boolean audio, Runnable onError) {
         super(a);
+        this.audio = audio;
         setOrientation(VERTICAL);
         setGravity(Gravity.CENTER);
         video = new VideoView(a);
@@ -86,5 +88,12 @@ final class MediaDocumentView extends LinearLayout {
         video.setKeepScreenOn(active && wantsPlayback);
         if (active) handler.post(update);
     }
+    void share(String name, String model, CourseAssistant.Reply reply) {
+        if (!ready) { reply.fail("媒体尚未就绪，请稍后重试"); return; }
+        String cursor = "播放位置 " + time(video.getCurrentPosition()) + " / " + time(progress.getMax());
+        if (audio) PageCapture.text(name, "音频播放器 · " + cursor + "（本页仅提供播放进度）", reply);
+        else PageCapture.image((Activity) getContext(), video, name, cursor, model, reply);
+    }
+
     void close() { active = false; ready = false; handler.removeCallbacks(update); video.stopPlayback(); }
 }

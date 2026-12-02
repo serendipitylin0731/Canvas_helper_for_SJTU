@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Canvas Helper · 交大教务同步",
+  "version": "1.0.0",
+  "description": "将当前学生授权的教务课表和成绩同步到本机 Canvas Helper。",
+  "minimum_chrome_version": "102",
+  "permissions": ["storage"],
+  "background": {"service_worker": "worker.js"},
+  "content_scripts": [
+    {
+      "matches": ["http://127.0.0.1/*", "http://localhost/*"],
+      "include_globs": ["http://127.0.0.1:8765/*", "http://localhost:8765/*"],
+      "js": ["helper.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://i.sjtu.edu.cn/*"],
+      "js": ["school.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

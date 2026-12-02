@@ -1,0 +1,176 @@
+'use strict';
+(() => {
+  const local = localStorage;
+  const isDesktop=!!document.querySelector('meta[name=canvas-desktop]');
+  let account = '', connected = false, reminding = false, scanTimer, scanning=false;
+  const pref = (user, k) => 'canvas-web:'+user+':'+k;
+  const themeMedia = matchMedia('(prefers-color-scheme: dark)');
+  let theme = local.getItem('canvas-web:theme') || 'system';
+  const dark = () => theme==='dark'||(theme==='system'&&themeMedia.matches);
+  themeMedia.addEventListener('change',()=>window.systemTheme?.(dark()));
+  const headers={'X-Canvas-Helper':'1'};
+  async function response(r) {
+    let v;
+    try {v=await r.json();} catch (_) {throw Error('服务未返回有效响应，请刷新后重试');}
+    if (!r.ok) throw Error(typeof v.error==='string'?v.error:'请求失败');
+    return v;
+  }
+  async function rpc(op,args={}) {
+    return response(await fetch('/api/device/'+op,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(args),credentials:'same-origin',cache:'no-store'}));
+  }
+  function state(s) {
+    account=s.user||'';connected=!!s.connected;
+    reminding=local.getItem(pref(account,'remind'))==='1'&&'Notification' in window&&Notification.permission==='granted';
+    return {...s,theme,dark:dark(),notifications:'Notification' in window&&Notification.permission==='granted',remind:reminding};
+  }
+  let notificationWorker;
+  async function notify(title, options, route) {
+    if ('serviceWorker' in navigator) {
+      try {
+        notificationWorker ||= navigator.serviceWorker.register('/web/notify-worker.js');
+        const registration = await notificationWorker;
+        const worker=registration.installing||registration.waiting;
+        if (!registration.active && worker) await new Promise(resolve=>{
+          const done=()=>{clearTimeout(timeout);worker.removeEventListener('statechange',changed);resolve();};
+          const changed=()=>{if(worker.state==='activated'||worker.state==='redundant')done();};
+          const timeout=setTimeout(done,5000);worker.addEventListener('statechange',changed);changed();
+        });
+        if (registration.active) {
+          await registration.showNotification(title, {...options, data:{route}});
+          return;
+        }
+      } catch (_) { notificationWorker=null; }
+    }
+    const n = new Notification(title, options);
+    n.onclick=()=>{window.focus();window.incoming?.(route,'');n.close();};
+  }
+  navigator.serviceWorker?.addEventListener('message', e=>{
+    if(e.origin===location.origin && /^assignment\/\d+\/\d+$/.test(e.data?.route||''))window.incoming?.(e.data.route,'');
+  });
+  async function scan() {
+    if (scanning||!reminding||!connected)return;
+    const user=account;scanning=true;
+    try {
+      const courses=await rpc('api',{path:'courses?enrollment_state=active',list:true});
+      let sent=JSON.parse(local.getItem(pref(user,'notified'))||'{}');
+      for(const [k,date] of Object.entries(sent))if(date<Date.now())delete sent[k];
+      for(const c of courses) {
+        if(!reminding||user!==account)return;
+        let assignments;try{assignments=await rpc('api',{path:'courses/'+c.id+'/assignments?include[]=submission',list:true});}catch(_){continue;}
+        for(const a of assignments) {
+          if(!reminding||user!==account)return;
+          const due=Date.parse(a.due_at), left=due-Date.now(), sub=a.submission||{};
+          if(!Number.isFinite(left)||left<=0||left>86400000||a.published===false||sub.excused||sub.submitted_at||sub.workflow_state==='graded')continue;
+          const stage=left<=3600000?1:24,key=[c.id,a.id,due,stage].join('-');
+          if(sent[key])continue;
+          await notify(a.name,{tag:'canvas-'+user+'-'+key,body:c.name+' · '+(stage===1?Math.ceil(left/60000)+' 分钟':Math.ceil(left/3600000)+' 小时')+'后截止'},'assignment/'+c.id+'/'+a.id);
+          sent[key]=due;local.setItem(pref(user,'notified'),JSON.stringify(sent));
+        }
+      }
+    } catch (_) { /* Retry while the application is open. */ }
+    finally {scanning=false;}
+  }
+  function periodic() {
+    clearTimeout(scanTimer);
+    if(reminding&&connected)scanTimer=setTimeout(async()=>{await scan();periodic();},15*60*1000);
+  }
+  function startScan() {
+    clearTimeout(scanTimer);if(reminding&&connected)scanTimer=setTimeout(async()=>{await scan();periodic();},500);
+  }
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)startScan();});
+  const el=(name,text)=>{const n=document.createElement(name);if(text)n.textContent=text;return n;};
+  async function chooseFiles() {
+    return new Promise(resolve=>{
+      const input=el('input');input.type='file';input.multiple=true;input.hidden=true;document.body.append(input);
+      const finish=files=>{input.remove();resolve(files);};
+      input.oncancel=()=>finish([]);input.onchange=()=>finish([...input.files]);input.click();
+    });
+  }
+  async function upload(f) {
+    const id=crypto.randomUUID?.()||Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+    await response(await fetch('/api/uploads/'+id+'?name='+encodeURIComponent(f.name),{method:'POST',headers:{...headers,'Content-Type':f.type||'application/octet-stream'},body:f}));
+  }
+  function snapshot() {
+    try {return JSON.parse(local.getItem(pref(account,'academic')));}catch(_){return null;}
+  }
+  function normalizeAcademic(raw) {
+    if(raw?.format!=='sjtu-canvas-helper-academic-1'||!Array.isArray(raw.grades)||!raw.terms||typeof raw.terms!=='object') throw Error('请选择交大教务导出的 JSON 文件');
+    const pick=(value,keys)=>Object.fromEntries(keys.filter(k=>typeof value?.[k]==='string'||typeof value?.[k]==='number').map(k=>[k,String(value[k]).slice(0,600)]));
+    const terms=Object.create(null);
+    for(const [key,entry] of Object.entries(raw.terms)){
+      if(!/^\d{4}-(?:3|12|16)$/.test(key)||!Array.isArray(entry.lessons))throw Error('课表格式错误');
+      terms[key]={start:/^\d{4}-\d{2}-\d{2}$/.test(entry.start)?entry.start:'',lessons:entry.lessons.map(row=>pick(row,['kcmc','kch','jxbmc','xqj','jcs','jc','zcd','cdmc','xm','xqmc']))};
+    }
+    if(!Object.keys(terms).length)throw Error('导出文件缺少课表');
+    return {terms,grades:raw.grades.map(row=>pick(row,['kcmc','cj','xf','jd','xnm','xqm','xnmmc','xqmmc','kch']))};
+  }
+  async function academicLogin() {
+    const exporter=await fetch('/web/school-export.js').then(r=>{if(!r.ok)throw Error('未能读取教务导出工具');return r.text();});
+    // A standalone bookmark runs entirely on the school's authenticated origin.
+    const bookmark='javascript:'+encodeURIComponent('void '+exporter.slice(exporter.indexOf('(async function')));
+    const owner=account;
+    return new Promise(resolve=>{
+      const d=el('dialog');d.className='academic-import';const finish=v=>{d.close();d.remove();resolve(v);};
+      const title=el('h2','同步交大教务'), steps=el('ol');
+      const install=el('li','将这个书签拖到浏览器书签栏：'),link=el('a','导出交大教务');link.href=bookmark;link.draggable=true;
+      link.addEventListener('click',e=>{e.preventDefault();msg.textContent='请将此链接拖到书签栏，或点「复制书签地址」后手动新建书签。';});install.append(link);
+      const copy=el('button','复制书签地址');copy.className='text-btn';
+      copy.onclick=async()=>{try{await navigator.clipboard.writeText(bookmark);msg.textContent='已复制。新建书签，将复制的内容粘贴到网址栏。';}catch(_){msg.textContent='请右键导出书签，复制链接地址。';}};install.append(' ',copy);
+      const sign=el('li'),school=el('a','打开教学信息服务网');school.href='https://i.sjtu.edu.cn/jaccountlogin';school.target='_blank';school.rel='noopener noreferrer';sign.append(school,'，登录后在学校页面点刚才的书签，保存课表和成绩文件。');
+      steps.append(install,sign,el('li','回到这里，选择刚下载的 JSON 文件。'));
+      const input=el('input');input.type='file';input.accept='.json,application/json';input.setAttribute('aria-label','选择教务导出文件');
+      const msg=el('p');msg.setAttribute('role','status');const cancel=el('button','关闭');cancel.className='btn';cancel.onclick=()=>finish(false);
+      input.onchange=async()=>{try{const f=input.files[0];if(!f)return;if(f.size>8*1024*1024)throw Error('导出文件过大');const data=normalizeAcademic(JSON.parse(await f.text()));if(owner!==account)throw Error('账号已更改，请重新导入');local.setItem(pref(owner,'academic'),JSON.stringify(data));finish(true);}catch(e){msg.textContent=e.message;input.value='';}};
+      d.oncancel=e=>{e.preventDefault();finish(false);};
+      d.append(title,steps,input,msg,cancel);document.body.append(d);d.showModal();
+    });
+  }
+  async function operation(op,args) {
+    if(['state','login','resumeLogin'].includes(op)){
+      const value=state(await rpc(op,args));startScan();return value;
+    }
+    if(op==='theme'){theme=args.value;local.setItem('canvas-web:theme',theme);return state(await rpc(op,args));}
+    if(op==='remind'){
+      const allowed=args.on && 'Notification' in window && await Notification.requestPermission()==='granted';
+      local.setItem(pref(account,'remind'),allowed?'1':'0');const result=state(await rpc(op,{on:allowed}));startScan();return result;
+    }
+    if(op==='logout'){
+      const user=account;await rpc(op,args);await window.SchoolConnector?.disconnect(user).catch(()=>{});for(const k of ['academic','remind','notified'])local.removeItem(pref(user,k));
+      connected=false;reminding=false;account='';clearTimeout(scanTimer);return true;
+    }
+    if(['academicLogin','academicSession','resumeAcademic','scores','lessons'].includes(op)){
+      if(isDesktop)return rpc(op,args);
+      if(await window.SchoolConnector?.available())return window.SchoolConnector.invoke(op,args,account);
+    }
+    if(op==='academicLogin')return academicLogin();
+    if(op==='academicSession')return false; // A manual sync always offers a fresh export.
+    if(op==='resumeAcademic'||op==='scores'||op==='lessons'){
+      const data=snapshot();
+      if(op==='resumeAcademic'){
+        if(!data)return null;
+        const now=new Date(),month=now.getMonth()+1, key=(month>=9?now.getFullYear():now.getFullYear()-1)+'-'+(month>=9||month===1?3:month>=7?16:12);
+        const selected=data.terms[key]?key:Object.keys(data.terms).sort().at(-1),[year,part]=selected.split('-').map(Number);
+        return {year,part,term:data.terms[selected],grades:data.grades};
+      }
+      if(!data)throw Error('请先导入教务数据');
+      if(op==='scores')return data.grades;
+      const result=data.terms[args.year+'-'+args.part];if(!result)throw Error('导出文件未包含该学期');return result;
+    }
+    if(op==='ready'){const launch=new URL(location.href);const route=launch.searchParams.get('assignment');if(/^assignment\/\d+\/\d+$/.test(route||'')){launch.searchParams.delete('assignment');history.replaceState(null,'',launch);window.incoming?.(route,'');}return true;}
+    if(op==='pick'){for(const f of await chooseFiles())await upload(f);return rpc('files');}
+    if(op==='file'||op==='playRecording'){
+      const item=await rpc(op,args);await window.WebPreview.open(op,item,args);return true;
+    }
+    if(op==='web'){
+      const address=new URL(args.url);if(address.protocol!=='https:')throw Error('只支持 HTTPS 页面');
+      const page=address.origin==='https://oc.sjtu.edu.cn' && address.pathname.match(/^\/courses\/(\d+)\/pages\/([^/]+)\/?$/);
+      if(page&&String(args.course)===page[1]){
+        const item=await rpc('coursePage',{course:args.course,slug:decodeURIComponent(page[2])});
+        await window.WebPreview.open('coursePage',item,args);return true;
+      }
+      window.open(address.href,'_blank','noopener,noreferrer');return true;
+    }
+    return rpc(op,args);
+  }
+  window.Device={invoke(id,op,raw){Promise.resolve().then(()=>operation(op,JSON.parse(raw))).then(value=>window.reply(id,value,null),e=>window.reply(id,null,e.message||'操作失败'));}};
+})();

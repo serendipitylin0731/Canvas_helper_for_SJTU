@@ -1,0 +1,181 @@
+"""Read-only teaching portal access after the student signs in to the official site."""
+
+import datetime as dt
+import json
+import threading
+import time
+from urllib.parse import urlencode, urlsplit
+
+from web.ai import ServiceError
+from web import school
+
+SITE = "https://i.sjtu.edu.cn"
+GRADE = "/cjcx/cjcx_cxDgXscj.html?doType=query&gnmkdm=N305005"
+LESSON = "/kbcx/xskbcx_cxXsKb.html?gnmkdm=N2151"
+GRADE_KEYS = "kcmc cj xf jd xnm xqm xnmmc xqmmc kch".split()
+LESSON_KEYS = "kcmc kch jxbmc xqj jcs jc zcd cdmc xm xqmc".split()
+
+
+def term():
+    now = dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
+    return (
+        now.year if now.month >= 9 else now.year - 1,
+        3 if now.month >= 9 or now.month == 1 else 16 if now.month >= 7 else 12,
+    )
+
+
+def select(rows, keys):
+    return [
+        {k: r[k] for k in keys if isinstance(r.get(k), (int, float, str))}
+        for r in rows
+        if isinstance(r, dict)
+    ]
+
+
+def query(cookie, grade, values):
+    if not cookie:
+        raise ServiceError(401, "请登录教学信息服务网。")
+    with school.call_http(
+        school.opener(),
+        SITE + (GRADE if grade else LESSON),
+        method="POST",
+        body=urlencode(values).encode(),
+        headers={
+            "Cookie": cookie,
+            "Referer": SITE + "/",
+            "Content-Type": "application/x-www-form-urlencoded",
+            "X-Requested-With": "XMLHttpRequest",
+        },
+    ) as response:
+        if response.status != 200 or response.headers.get("sessionstatus") == "timeout":
+            raise ServiceError(401, "教务会话已过期，请重新登录。")
+        try:
+            obj = json.loads(school.limited(response, 8 * 1024 * 1024))
+            if not isinstance(obj.get("items" if grade else "kbList"), list):
+                raise ValueError()
+        except (ValueError, AttributeError):
+            raise ServiceError(401, "请完成学校登录后再同步。") from None
+        return obj
+
+
+def lessons(cookie, year, part):
+    if type(year) != int or not 1980 <= year <= 2100 or part not in (3, 12, 16):
+        raise ServiceError(400, "学期参数无效。")
+    obj = query(cookie, False, {"xnm": year, "xqm": part, "kzlx": "ck"})
+    return {
+        "lessons": select(obj["kbList"], LESSON_KEYS),
+        "start": obj.get("xqksrq") or (obj.get("xsxx") or {}).get("xqksrq", ""),
+    }
+
+
+def grades(cookie):
+    rows = []
+    for p in range(1, 201):
+        obj = query(
+            cookie,
+            True,
+            {
+                "xnm": "",
+                "xqm": "",
+                "_search": "false",
+                "queryModel.showCount": 100,
+                "queryModel.currentPage": p,
+                "queryModel.sortName": "",
+                "queryModel.sortOrder": "asc",
+            },
+        )
+        rows.extend(select(obj["items"], GRADE_KEYS))
+        if (
+            p >= int(obj["totalPage"])
+            if obj.get("totalPage") is not None
+            else len(obj["items"]) < 100
+        ):
+            return rows
+    raise ServiceError(502, "教务成绩分页未结束，请稍后重试。")
+
+
+class Academic:
+    def __init__(self, store):
+        self.store = store
+        self.lock = threading.Lock()
+        self.epoch = 0
+
+    def clear(self):
+        with self.lock:
+            self.epoch += 1
+            self.store.write("academic", "")
+
+    def sign_in(self):
+        import webview
+
+        with self.lock:
+            generation = self.epoch
+        closed = threading.Event()
+        window = webview.create_window(
+            "交大教学信息服务网 · 完成登录后自动返回",
+            SITE + "/xtgl/login_slogin.html",
+            width=900,
+            height=740,
+        )
+        window.events.closed += closed.set
+        try:
+            last_cookie = None
+            last_try = 0
+            for _ in range(300):
+                if closed.wait(1):
+                    return False
+                location = urlsplit(window.get_current_url() or "")
+                if location.scheme != "https" or location.netloc != "i.sjtu.edu.cn":
+                    continue
+                parts = []
+                for jar in window.get_cookies():
+                    for key, morsel in jar.items():
+                        domain = morsel["domain"].lstrip(".").lower()
+                        if domain not in ("sjtu.edu.cn", "i.sjtu.edu.cn"):
+                            continue
+                        if any(c in morsel.coded_value for c in "\r\n;"):
+                            continue
+                        parts.append(key + "=" + morsel.coded_value)
+                cookie = "; ".join(parts)
+                if not cookie or (
+                    last_cookie == cookie and time.monotonic() - last_try < 10
+                ):
+                    continue
+                last_cookie, last_try = cookie, time.monotonic()
+                try:
+                    lessons(cookie, *term())
+                except (ServiceError, school.SchoolError):
+                    continue
+                with self.lock:
+                    if generation != self.epoch:
+                        return False
+                    self.store.write("academic", cookie)
+                return True
+            raise ServiceError(408, "教务登录超时，可重新打开登录窗口。")
+        finally:
+            if not closed.is_set():
+                window.destroy()
+
+    def handle(self, op, args):
+        if op == "academicLogin":
+            return self.sign_in()
+        cookie = self.store.read("academic")
+        if op in ("academicSession", "resumeAcademic"):
+            if not cookie:
+                return False if op == "academicSession" else None
+            year, part = term()
+            try:
+                current = lessons(cookie, year, part)
+                if op == "academicSession":
+                    return True
+                result = {"year": year, "part": part, "term": current}
+                try:
+                    result["grades"] = grades(cookie)
+                except (ServiceError, school.SchoolError):
+                    pass
+                return result
+            except (ServiceError, school.SchoolError):
+                return False if op == "academicSession" else None
+        if op == "lessons":
+            return lessons(cookie, args.get("year"), args.get("part"))
+        return grades(cookie)

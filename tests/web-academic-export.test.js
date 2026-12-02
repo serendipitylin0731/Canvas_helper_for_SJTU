@@ -1,0 +1,36 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const source=fs.readFileSync(path.join(__dirname,'../web/school-export.js'),'utf8');
+async function run(origin){
+  let file,clicked=false,detached=false;
+  const paths=[],alerts=[];
+  const body={append(){}};
+  const env={
+    location:{origin},confirm:()=>true,prompt:()=>String(new Date().getFullYear()-(new Date().getMonth()<8?1:0)),
+    alert:t=>alerts.push(t),Blob,URLSearchParams,URL:{createObjectURL(blob){file=blob;return 'blob:fixture';},revokeObjectURL(){}},
+    document:{body,createElement:()=>({style:{},remove(){detached=true;},click(){clicked=true;}})},
+    setTimeout(){},fetch:async(p,opts)=>{
+      paths.push(p);assert.ok(p.startsWith('/')&&!p.startsWith('//'));assert.equal(opts.credentials,'same-origin');
+      const grades=p.startsWith('/cjcx/');
+      const data=grades?{totalPage:1,items:[{kcmc:'课程 A',cj:'96',xnm:'2026',xqm:'3',sensitive:'excluded'}]}
+        :{kbList:[{kcmc:'课程 A',xm:'教师',cdmc:'A201',privateField:'excluded'}],xqksrq:'2026-09-07'};
+      return {ok:true,headers:{get:()=>null},json:async()=>data};
+    }
+  };
+  await vm.runInNewContext(source,env);
+  return {paths,alerts,data:file?JSON.parse(await file.text()):null,clicked,detached};
+}
+test('academic export requests only the signed-in school origin and filters records',async()=>{
+  const {paths,data,clicked,detached}=await run('https://i.sjtu.edu.cn');
+  assert.equal(paths.length,4);assert.ok(clicked&&detached);
+  assert.equal(data.format,'sjtu-canvas-helper-academic-1');
+  assert.equal(data.grades[0].cj,'96');
+  assert.equal(Object.keys(data.terms).length,3);
+  assert.equal(Object.values(data.terms)[0].lessons[0].xm,'教师');
+  assert.doesNotMatch(JSON.stringify(data),/sensitive|privateField|excluded/);
+});
+test('the grade export bookmark makes no requests on another site',async()=>{
+  const {paths,data,alerts}=await run('https://example.test');
+  assert.equal(paths.length,0);assert.equal(data,null);assert.ok(alerts.length);
+});

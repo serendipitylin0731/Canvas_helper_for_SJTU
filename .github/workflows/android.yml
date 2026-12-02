@@ -18,6 +18,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew :app:assembleDebug :app:lintDebug
       - run: node --test --test-concurrency=1 tests/*.test.js
+      - run: python3 -m unittest discover -s tests -p "test_*.py"
       - uses: actions/upload-artifact@v4
         with:
           name: Canvas-Helper-debug
