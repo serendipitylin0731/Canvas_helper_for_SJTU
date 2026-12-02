@@ -76,7 +76,8 @@ public final class ReminderJob extends JobService {
                 Intent open=new Intent(this,MainActivity.class).setAction("cn.sjtu.canvashelper.ASSIGNMENT")
                     .putExtra("course",c).putExtra("assignment",task.getLong("id"));
                 PendingIntent tap=PendingIntent.getActivity(this,key.hashCode(),open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-                String text=course.optString("name")+" · 还剩 "+(stage==1?(left+59999)/60000+" 分钟":(left+3599999)/3600000+" 小时");
+                long minutes=(left+59_999L)/60_000L;
+                String text=course.optString("name")+" · 还剩 "+(minutes/60)+" 小时 "+(minutes%60)+" 分钟";
                 nm.notify(key.hashCode(),new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.notification)
                     .setContentTitle(task.optString("name")).setContentText(text).setAutoCancel(true).setContentIntent(tap).build());
                 sent.edit().putLong(key,due).apply();

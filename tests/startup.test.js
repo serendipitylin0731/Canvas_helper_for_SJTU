@@ -22,14 +22,15 @@ function launch(saved, authenticate, school = async () => null, sso) {
       setItem: (key, value) => cache.set(key, value),
       removeItem: key => cache.delete(key),
     },
-    document: { querySelector() {}, addEventListener() {}, documentElement: { classList: { toggle() {} } } },
+    document: { querySelector() {}, querySelectorAll(){return [];}, addEventListener() {}, documentElement: { classList: { toggle() {} } } },
     Device: {
-      invoke(id, op) {
+      invoke(id, op, args) {
         operations.push(op);
         Promise.resolve().then(() => {
           if (op === 'state') return sso?.state ? sso.state(snapshot) : snapshot;
 
-          if (op === 'resumeAcademic') return school();
+          if (op === 'resumeAcademic') return school(JSON.parse(args));
+          if (op === 'checkSchools') return sso.check(JSON.parse(args).sources);
           if (op === 'resumeSSO') return (sso?.resume || authenticate || (s => s))(snapshot);
           if (op === 'loginSSO') return sso.login(snapshot);
           if (op === 'logout') return true;
@@ -126,9 +127,78 @@ test('a pending academic connection does not delay Canvas or the native ready si
   await new Promise(setImmediate);
   assert.equal(app.run('state.connected'), true);
   assert.equal(app.run('resumingAcademic'), true);
-  finish(null);
+  finish(response);
   await new Promise(setImmediate);
-  assert.equal(app.run('resumingAcademic || academicActive'), false);
+  assert.equal(app.run('resumingAcademic'), false);
+  assert.equal(app.run('academicActive'), true);
+});
+
+test('startup retries the teaching portal once after null or a transient error, retaining the previous schedule',async()=>{
+  const tick=()=>new Promise(setImmediate);
+  for(const first of [null, Error('教务首页网络错误')]){
+    const timers=[],rounds=[];
+    const cache=new Map([['ufixtureterms',JSON.stringify({'2025-3':{lessons:[{kcmc:'已有课程'}]}})]]);
+    const app=launch(true,s=>({...s,connected:true}),args=>{
+      rounds.push(args);
+      if(args.round===2)return response;
+      if(first instanceof Error)throw first;
+      return first;
+    },{platform:'android',cache,setTimeout:(fn,ms)=>{assert.equal(ms,1200);timers.push(fn);}});
+    await app.ready;await tick();
+    assert.equal(rounds.length,1);
+    assert.equal(app.run("stored('terms',{})['2025-3'].lessons.length"),1);
+    assert.equal(app.frames.at(-1).connected,true);
+    timers.shift()();await tick();
+    assert.deepEqual(rounds.map(x=>x.round),[1,2]);
+    assert.equal(rounds[0].attempt,rounds[1].attempt);
+    assert.equal(app.run("stored('terms',{})['2026-3'].lessons[0].kcmc"),'示例课程');
+    assert.equal(app.run('academicActive && !resumingAcademic'),true);
+    assert.deepEqual(app.operations,['state','resumeSSO','ready','resumeAcademic','resumeAcademic']);
+  }
+});
+
+test('empty authenticated timetables, mismatched identities and two failed rounds end automatic restoration',async()=>{
+  for(const [first,expected] of [[{year:2026,part:3,term:{lessons:[]}},1],[{retryable:false},1],[null,2]]){
+    let attempts=0;
+    const timers=[];
+    const app=launch(true,s=>({...s,connected:true}),()=>{attempts++;return first;},
+      {platform:'desktop',setTimeout:f=>timers.push(f)});
+    await app.ready;await new Promise(setImmediate);
+    if(timers.length){timers.shift()();await new Promise(setImmediate);}
+    assert.equal(attempts,expected);assert.equal(timers.length,0);
+    assert.equal(app.run('resumingAcademic'),false);
+  }
+});
+
+test('an account switch, manual refresh or logout cancels the second teaching round',async()=>{
+  for(const command of [
+    "apply({...state,user:'B'})",
+    "pageReaders=[];schoolReader(async()=>false);pageReaders[0]({},()=>true)",
+    "ask=async()=>true;forgetAccount()",
+  ]){
+    const timers=[];
+    const app=launch(true,s=>({...s,connected:true}),()=>null,{platform:'android',setTimeout:f=>timers.push(f)});
+    await app.ready;await new Promise(setImmediate);
+    assert.equal(timers.length,1);
+    await app.run(command);
+    timers.shift()();await new Promise(setImmediate);
+    assert.equal(app.operations.filter(op=>op==='resumeAcademic').length,1);
+    assert.equal(app.run('academicActive||resumingAcademic'),false);
+  }
+});
+
+test('direct browser startup rechecks only teaching after a transient failure',async()=>{
+  const checks=[],timers=[];
+  const state={browserDirect:true,platform:'web',connected:true,user:'fixture',canvasStatus:'ready'};
+  const app=launch(false,null,()=>response,{
+    platform:'web',setTimeout:f=>timers.push(f),state:()=>({...state,academicStatus:'idle'}),
+    check:sources=>{checks.push(sources);return {...state,academicStatus:checks.length===2?'ready':'unreadable'};}
+  });
+  await app.ready;await new Promise(setImmediate);
+  assert.equal(app.run('state.connected'),true);
+  timers.shift()();await new Promise(setImmediate);
+  assert.deepEqual(checks,[['canvas','academic'],['academic']]);
+  assert.equal(app.operations.filter(op=>op==='resumeAcademic').length,1);
 });
 
 test('guest and expired school sessions cannot restore another student’s grades', async () => {

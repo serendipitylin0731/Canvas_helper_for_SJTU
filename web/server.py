@@ -585,6 +585,9 @@ class Handler(BaseHTTPRequestHandler):
                 "academicCourses",
                 "lessons",
             ) and (app.desktop_academic or app.local_window):
+                if op == "resumeAcademic" and not session.school.connected:
+                    self.reply_json(200, None)
+                    return
                 if op in ("campusConnect","campusEvents") and not session.school.connected:
                     raise ServiceError(401,"请先连接当前学生账号")
                 if op=="campusEvents" and app.desktop_academic:

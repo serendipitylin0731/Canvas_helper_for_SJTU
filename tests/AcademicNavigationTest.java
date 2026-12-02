@@ -32,6 +32,19 @@ public final class AcademicNavigationTest {
                 "http://i.sjtu.edu.cn/%6Aaccountlogin",
                 HTTP + "/", HTTP + "%2Fother", HTTP + "?state=%zz"
         }) expect(address, null);
+        String idp="https://jaccount.sjtu.edu.cn";
+        if(!AcademicNavigation.identityProvider(idp+"/oauth2/authorize")
+                || !AcademicNavigation.waitingForCallback(idp+"/oauth2/authorize")
+                || !AcademicNavigation.waitingForCallback(HTTPS+query)
+                || AcademicNavigation.waitingForCallback(idp+"/jaccount/jalogin")
+                || AcademicNavigation.waitingForCallback("https://i.sjtu.edu.cn/xtgl/login_slogin.html")
+                || AcademicNavigation.waitingForCallback("https://i.sjtu.edu.cn/xtgl/index_initMenu.html"))
+            throw new AssertionError("Silent retry must finish at the protected school document or stop at a login form");
+        for(String origin:new String[]{"http://jaccount.sjtu.edu.cn","https://jaccount.sjtu.edu.cn:8080",
+                "https://jaccount.sjtu.edu.cn.example.org","https://user@jaccount.sjtu.edu.cn"}){
+            if(AcademicNavigation.identityProvider(origin) || AcademicNavigation.waitingForCallback(origin+"/oauth2/authorize"))
+                throw new AssertionError("Unexpected silent sign-in destination");
+        }
         System.out.println("AcademicNavigationTest passed");
     }
 }

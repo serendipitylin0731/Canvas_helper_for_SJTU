@@ -4,13 +4,23 @@ const M=require('../app/src/main/assets/model.js');
 const now=Date.parse('2026-12-01T16:00:00Z'), at=min=>new Date(now+min*60000).toISOString();
 
 test('deadline transitions at precisely one and three days',()=>{
-  for(const [minutes,tone,label] of [[1,'urgent','剩 1 分钟'],[1440,'urgent','剩 1440 分钟'],[1441,'soon','剩 25 小时'],[4320,'soon','剩 72 小时']]){
+  for(const [minutes,tone,label] of [[1440,'urgent','剩 24 小时 0 分钟'],[1441,'soon','剩 25 小时'],[4320,'soon','剩 72 小时']]){
     assert.deepEqual(M.due(at(minutes),now),{tone,label});
   }
   assert.equal(M.due(at(4321),now).tone,'calm');
   assert.equal(M.due(at(0),now,'未提交').tone,'late');
   assert.equal(M.due(at(0),now).tone,'plain');
   assert.equal(M.due(null,now).tone,'plain');
+});
+test('within a day deadlines show hours and minutes rounded up to the next minute',()=>{
+  for(const [minutes,expected] of [
+    [0.01,'0 小时 1 分钟'],[35,'0 小时 35 分钟'],[59.5,'1 小时 0 分钟'],
+    [60,'1 小时 0 分钟'],[60.01,'1 小时 1 分钟'],[185,'3 小时 5 分钟'],
+    [1439,'23 小时 59 分钟']
+  ]){
+    assert.deepEqual(M.due(at(minutes),now,'未提交'),{label:'剩 '+expected,tone:'urgent'});
+    assert.deepEqual(M.due(at(minutes),now,'已提交'),{label:'剩 '+expected,tone:'plain'});
+  }
 });
 test('Shanghai date and Monday span UTC and year boundaries',()=>{
   assert.equal(M.dateKey(now),'2026-12-02');

@@ -18,6 +18,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
+import java.util.function.BooleanSupplier;
 
 /** Issue personal academic reads from the school's own authenticated browser origin. */
 final class AcademicBrowser {
@@ -42,7 +43,9 @@ final class AcademicBrowser {
             && uri.getUserInfo()==null && (uri.getPort()==-1 || uri.getPort()==443);
     }
 
-    JSONObject request(String path,String body) throws Exception {
+    JSONObject request(String path,String body) throws Exception {return request(path,body,null);}
+
+    JSONObject request(String path,String body,BooleanSupplier reconnect) throws Exception {
         String name,field;
         if(Academic.LESSON.equals(path)){name="课表";field="kbList";}
         else if(Academic.SCORE.equals(path)){name="成绩";field="items";}
@@ -54,13 +57,18 @@ final class AcademicBrowser {
                 if(read.result.isDone())return;
                 android.app.Activity host=(android.app.Activity)frame.getContext();
                 if(host.isFinishing() || host.isDestroyed()){read.fail("学校页面已关闭");return;}
+                if(reconnect!=null){
+                    if(!reconnect.getAsBoolean()){read.fail("账号已切换");return;}
+                    // Other foreground queries keep their document and still issue a fresh POST.
+                    if(active.isEmpty())close();
+                }
                 active.add(read);
                 if(script==null){
                     Context context=frame.getContext();
                     try(InputStream input=context.getAssets().open("academic-query.js")){script=Canvas.read(input,16384);}
                 }
                 if(visiblePage!=null)read.start(visiblePage.get());
-                else if(background==null)open();
+                else if(background==null)open(reconnect);
                 else if(loaded)read.start(background);
             } catch(Exception e){read.fail("读取组件未能启动");}
         });
@@ -81,7 +89,7 @@ final class AcademicBrowser {
     }
 
     // All WebView access runs on the main looper; concurrent grades and roster reads share one document.
-    private void open() {
+    private void open(BooleanSupplier reconnect) {
         background=new WebView(frame.getContext());
         WebView page=background;
         page.setAlpha(0);page.setFocusable(false);
@@ -90,8 +98,15 @@ final class AcademicBrowser {
         page.getSettings().setAllowFileAccess(false);page.getSettings().setAllowContentAccess(false);
         frame.addView(page,0,new FrameLayout.LayoutParams(1,1));
         page.setWebViewClient(new WebViewClient(){
+            boolean connecting=reconnect!=null;
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest req){
                 if(!req.isForMainFrame())return false;
+                if(connecting){
+                    if(!reconnect.getAsBoolean()){if(view==background)expired();return true;}
+                    String secured="GET".equals(req.getMethod())?AcademicNavigation.securePortalUrl(req.getUrl().toString()):null;
+                    if(secured!=null){view.loadUrl(secured);return true;}
+                    if(AcademicNavigation.identityProvider(req.getUrl().toString()))return false;
+                }
                 if(official(req.getUrl().toString()))return false;
                 if(view==background)expired();
                 return true;
@@ -101,8 +116,16 @@ final class AcademicBrowser {
             }
             @Override public void onPageFinished(WebView view,String url){
                 if(view!=background || !url.equals(view.getUrl()))return;
-                if(!official(url) || !Uri.parse(HOME).getPath().equals(Uri.parse(url).getPath())){expired();return;}
-                loaded=true;
+                if(connecting){
+                    if(!reconnect.getAsBoolean()){expired();return;}
+                    if(AcademicNavigation.waitingForCallback(url))return;
+                }
+                // On a new SSO exchange the school can land at / or another portal document.
+                // The protected POST and owner check confirm the session there.
+                String path=Uri.parse(url).getPath();
+                if(!official(url) || path==null || path.contains("login_slogin") ||
+                        (!connecting && !Uri.parse(HOME).getPath().equals(path))){expired();return;}
+                connecting=false;loaded=true;
                 for(Read read:new HashSet<>(active))if(!read.started)read.start(view);
             }
             @Override public void onReceivedError(WebView view,WebResourceRequest req,WebResourceError err){
@@ -119,7 +142,7 @@ final class AcademicBrowser {
                 return true;
             }
         });
-        page.loadUrl(HOME);
+        page.loadUrl(reconnect==null?HOME:AcademicEntry.ENTRY);
     }
 
     void navigating(){

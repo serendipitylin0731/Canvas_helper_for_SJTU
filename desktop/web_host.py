@@ -210,8 +210,9 @@ class LocalWindow:
             self._release_window(sign_in=True)
 
     def academic(self, session, op, args):
-        opens_window = op in ("academicLogin","campusConnect","campusEvents")
-        if opens_window and not self.windows.acquire(timeout=15 if op=="campusEvents" else 0):
+        background = op == "campusEvents" or (op == "resumeAcademic" and args.get("round") == 2)
+        opens_window = background or op in ("academicLogin", "campusConnect")
+        if opens_window and not self.windows.acquire(timeout=15 if background else 0):
             raise ServiceError(409, "请先完成或关闭当前学校登录窗口。")
         try:
             with self.guard:

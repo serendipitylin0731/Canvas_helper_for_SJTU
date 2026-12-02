@@ -196,6 +196,7 @@ public final class MainActivity extends Activity {
     }
     public final class Bridge {
         private final WebView owner=web;
+        private volatile int startupRequest=-1, startupEpoch=-1;
         private void reply(int call,Object value,Exception error){replyTo(owner,call,value,error);}
         @JavascriptInterface public void invoke(int call,String op,String args){io.execute(()->{
             try{
@@ -365,14 +366,20 @@ public final class MainActivity extends Activity {
                     case "resumeAcademic":{
                         var prefs=Vault.prefs(MainActivity.this);
                         String scope=prefs.getString("user","");
-                        result=null;
-                        if(academicCall==-1 && !prefs.getBoolean("academicNeedsLink",false)){
-                            int attempt=academicEpoch.get();
-                            java.util.function.BooleanSupplier current=()->owner==web && !isDestroyed() && academicCall==-1
-                                && attempt==academicEpoch.get() && scope.equals(prefs.getString("user",""));
+                        // A manual sign-in or a changed Canvas identity cancels both startup rounds.
+                        boolean retry=a.optInt("round",1)==2;
+                        int request=a.optInt("attempt",0);
+                        int epoch=academicEpoch.get();
+                        if(!retry){startupRequest=request;startupEpoch=epoch;}
+                        java.util.function.BooleanSupplier current=()->verified && !signingOut && owner==web
+                            && !isDestroyed() && academicCall==-1 && request==startupRequest && epoch==startupEpoch
+                            && epoch==academicEpoch.get() && !scope.isEmpty() && scope.equals(prefs.getString("user",""));
+                        result=new JSONObject().put("retryable",false);
+                        if(current.getAsBoolean() && !prefs.getBoolean("academicNeedsLink",false)){
+                            result=null;
                             try{
                                 JSONObject data=academic.resume(current,
-                                    prefs.getBoolean("academicNeedsSSO",false),prefs.getString("canvasStudent",""));
+                                    prefs.getBoolean("academicNeedsSSO",false),prefs.getString("canvasStudent",""),retry);
                                 synchronized(accountLock){
                                     if(data!=null && current.getAsBoolean()){
                                         String matched=data.optString("_schoolStudent","");
@@ -383,7 +390,9 @@ public final class MainActivity extends Activity {
                                         update.apply();result=data;
                                     }
                                 }
-                            }catch(Exception unavailable){ /* Keep the main page usable when school SSO needs interaction. */ }
+                            }catch(AcademicIdentity.Mismatch differentStudent){
+                                result=new JSONObject().put("retryable",false);
+                            }catch(Exception unavailable){ /* A transient failure can be retried in the background. */ }
                         }
                         break;
                     }

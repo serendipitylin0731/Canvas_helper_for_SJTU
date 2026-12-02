@@ -465,3 +465,150 @@ class CampusCalendarSyncTests(TestCase):
         with patch.object(academic, "campus_week", side_effect=ServiceError(502, "暂不可用")), self.assertRaises(ServiceError):
             self.service.handle("campusEvents", self.args, calendar_sso=True)
         self.webview.create_window.assert_not_called()
+
+
+class AcademicResumeTests(TestCase):
+    def setUp(self):
+        self.store = Store(owner="27")
+        self.service = academic.Academic(self.store)
+        self.service.expected_students = {NUMBER}
+        self.student_courses = [{"kcmc": "Fixture course"}]
+        self.student_grades = [{"kcmc": "Fixture course", "cj": "80"}]
+        self.portal_query = academic.query
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.query = stack.enter_context(patch.object(academic, "query", side_effect=self.school_query))
+        self.sign_in = stack.enter_context(patch.object(self.service, "sign_in", side_effect=self.silent_login))
+
+    def school_query(self, cookie, grade, values, **options):
+        if cookie == "expired":
+            raise ServiceError(401, "教学信息服务网会话已过期")
+        self.assertEqual(cookie, "current")
+        if grade:
+            return {"items": self.student_grades, "totalPage": 1}
+        return {"kbList": self.student_courses, "xsxx": {"XH": NUMBER}}
+
+    def silent_login(self, *, interactive, generation):
+        self.assertFalse(interactive)
+        self.assertEqual(generation, self.service.epoch)
+        self.store.write("academic", "current")
+        return True
+
+    def resume(self, number):
+        return self.service.handle("resumeAcademic", {"round": number})
+
+    def assert_snapshot(self, snapshot):
+        self.assertIsNotNone(snapshot)
+        self.assertEqual(snapshot["term"]["lessons"], self.student_courses)
+        self.assertEqual(snapshot["grades"], self.student_grades)
+
+    def test_missing_cookie_is_obtained_silently_in_round_two(self):
+        self.assertIsNone(self.resume(1))
+        self.query.assert_not_called()
+        self.sign_in.assert_not_called()
+        self.assert_snapshot(self.resume(2))
+        self.sign_in.assert_called_once()
+        self.assertEqual(self.store.read("academic"), "current")
+
+    def test_valid_cookie_needs_no_window_in_either_round(self):
+        self.store.write("academic", "current")
+        for number in (1, 2):
+            with self.subTest(number=number):
+                self.assert_snapshot(self.resume(number))
+        self.sign_in.assert_not_called()
+
+    def test_expired_cookie_recovers_with_hidden_sign_in_in_round_two(self):
+        self.store.write("academic", "expired")
+        def school_response(cookie, grade, values, **options):
+            if cookie == "expired":
+                return self.portal_query(cookie, grade, values, **options)
+            return self.school_query(cookie, grade, values, **options)
+
+        self.query.side_effect = school_response
+        response = MagicMock()
+        response.__enter__.return_value = SimpleNamespace(status=901, headers={})
+        with patch.object(school, "call_http", return_value=response):
+            self.assertIsNone(self.resume(1))
+            self.sign_in.assert_not_called()
+            self.assert_snapshot(self.resume(2))
+        self.sign_in.assert_called_once()
+
+    def test_failed_reconnect_preserves_saved_session_and_returns_no_replacement_snapshot(self):
+        self.store.write("academic", "expired")
+        self.sign_in.side_effect = ServiceError(408, "教务登录超时")
+        self.assertIsNone(self.resume(1))
+        self.assertIsNone(self.resume(2))
+        self.sign_in.assert_called_once()
+        self.assertEqual(self.store, {"owner": "27", "academic": "expired"})
+
+    def test_switch_during_reconnect_does_not_read_or_return_other_account(self):
+        def switch_account(*, interactive, generation):
+            self.assertFalse(interactive)
+            self.assertEqual(generation, self.service.epoch)
+            self.service.epoch += 1
+            self.store.update(owner="28", academic="other")
+            return True
+
+        self.sign_in.side_effect = switch_account
+        try:
+            result = self.resume(2)
+        except ServiceError as err:
+            self.assertEqual(err.status, 409)
+        else:
+            self.assertIsNone(result)
+        self.sign_in.assert_called_once()
+        self.query.assert_not_called()
+        self.assertEqual(self.store.read("academic"), "other")
+
+    def test_switch_during_grades_discards_in_flight_snapshot(self):
+        def switch_after_grades(cookie, grade, values, **options):
+            result = self.school_query(cookie, grade, values, **options)
+            if grade:
+                self.service.epoch += 1
+                self.store.update(owner="28", academic="other")
+            return result
+
+        self.store.write("academic", "current")
+        self.query.side_effect = switch_after_grades
+        try:
+            result = self.resume(2)
+        except ServiceError as err:
+            self.assertEqual(err.status, 409)
+        else:
+            self.assertIsNone(result)
+        self.sign_in.assert_not_called()
+        self.assertEqual(self.store.read("academic"), "other")
+
+    def test_second_round_window_is_hidden_and_checks_session_before_saving(self):
+        service = academic.Academic(self.store)
+        service.expected_students = {NUMBER}
+        view = MagicMock()
+        view.get_current_url.return_value = academic.SITE + "/xtgl/index_initMenu.html"
+        webview = SimpleNamespace(create_window=MagicMock(return_value=view))
+        def check_cookie(cookie, grade, values, **options):
+            if self.query.call_count == 1:
+                self.assertFalse(grade)
+                self.assertEqual(self.store.read("academic"), "")
+            return self.school_query(cookie, grade, values, **options)
+
+        self.query.side_effect = check_cookie
+        with patch.dict(sys.modules, {"webview": webview}), \
+             patch.object(sso, "scoped_cookie", return_value="current"), \
+             patch.object(sso, "present_login") as show:
+            self.assert_snapshot(service.handle("resumeAcademic", {"round": 2}))
+            show.assert_not_called()
+        options = webview.create_window.call_args.kwargs
+        self.assertTrue(options["hidden"])
+        self.assertFalse(options["focus"])
+        self.assertFalse(options["on_top"])
+        view.destroy.assert_called_once()
+        self.assertEqual(self.store.read("academic"), "current")
+
+    def test_stale_generation_cannot_open_a_hidden_login_window(self):
+        service = academic.Academic(self.store)
+        generation = service.epoch
+        service.clear()
+        browser = MagicMock()
+        with patch.dict(sys.modules, {"webview": browser}):
+            self.assertFalse(service.sign_in(interactive=False, generation=generation))
+        browser.create_window.assert_not_called()

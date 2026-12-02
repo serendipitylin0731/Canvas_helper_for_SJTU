@@ -95,7 +95,7 @@
           if(!Number.isFinite(left)||left<=0||left>86400000||a.published===false||sub.excused||sub.submitted_at||sub.workflow_state==='graded')continue;
           const stage=left<=3600000?1:24,key=[c.id,a.id,due,stage].join('-');
           if(sent[key])continue;
-          await notify(a.name,{tag:'canvas-'+user+'-'+key,body:c.name+' · '+(stage===1?Math.ceil(left/60000)+' 分钟':Math.ceil(left/3600000)+' 小时')+'后截止'},'assignment/'+c.id+'/'+a.id);
+          await notify(a.name,{tag:'canvas-'+user+'-'+key,body:c.name+' · '+Model.hoursMinutes(left)+'后截止'},'assignment/'+c.id+'/'+a.id);
           sent[key]=due;local.setItem(pref(user,'notified'),JSON.stringify(sent));
         }
       }

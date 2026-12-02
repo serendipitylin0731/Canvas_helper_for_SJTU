@@ -14,6 +14,25 @@ final class AcademicNavigation {
             || "/xtgl/login_slogin.html".equals(path);
     }
 
+    static boolean identityProvider(String url){
+        try{
+            URI uri=URI.create(url);
+            return "https".equalsIgnoreCase(uri.getScheme()) && uri.getUserInfo()==null
+                && "jaccount.sjtu.edu.cn".equalsIgnoreCase(uri.getHost())
+                && (uri.getPort()==-1 || uri.getPort()==443);
+        }catch(IllegalArgumentException malformed){return false;}
+    }
+
+    static boolean waitingForCallback(String url){
+        if(identityProvider(url))return !"/jaccount/jalogin".equals(URI.create(url).getPath());
+        try{
+            URI uri=URI.create(url);
+            return "https".equalsIgnoreCase(uri.getScheme()) && PORTAL.equalsIgnoreCase(uri.getHost())
+                && uri.getUserInfo()==null && (uri.getPort()==-1 || uri.getPort()==443)
+                && CALLBACK.equals(uri.getPath());
+        }catch(IllegalArgumentException malformed){return false;}
+    }
+
     /** The teaching portal may link to its callback or landing page over HTTP. Both are available over TLS. */
     static String securePortalUrl(String raw) {
         if (raw == null) return null;

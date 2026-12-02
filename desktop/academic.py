@@ -51,9 +51,11 @@ def query(cookie, grade, values, *, timeout=35, roster=False):
             "X-Requested-With": "XMLHttpRequest",
         },
     ) as response:
+        if response.status == 901 or response.headers.get("sessionstatus", "").lower() == "timeout":
+            raise ServiceError(401, "教务会话已过期，请重新登录。")
         if response.status >= 500:
             raise ServiceError(502, "教务服务暂时不可用，请稍后同步。")
-        if response.status != 200 or response.headers.get("sessionstatus") == "timeout":
+        if response.status != 200:
             raise ServiceError(401, "教务会话已过期，请重新登录。")
         try:
             obj = json.loads(school.limited(response, 8 * 1024 * 1024))
@@ -75,10 +77,12 @@ def verify_student(record, expected):
         )
 
 
-def lessons(cookie, year, part):
+def lessons(cookie, year, part, *, expected=None):
     if type(year) != int or not 1980 <= year <= 2100 or part not in (3, 12, 16):
         raise ServiceError(400, "学期参数无效。")
     obj = query(cookie, False, {"xnm": year, "xqm": part, "kzlx": "ck"})
+    if expected:
+        verify_student(obj, expected)
     return {
         "lessons": select(obj["kbList"], LESSON_KEYS),
         "start": obj.get("xqksrq") or (obj.get("xsxx") or {}).get("xqksrq", ""),
@@ -141,11 +145,13 @@ class Academic:
             self.calendar_cookie = ""
             self.store.write("academic", "")
 
-    def sign_in(self, calendar_start=None, *, interactive=True):
+    def sign_in(self, calendar_start=None, *, interactive=True, generation=None):
         import webview
-        from .sso import present_login, scoped_cookie
+        from .sso import present_login, scoped_cookie, teaching_profile
 
         with self.lock:
+            if generation is not None and generation != self.epoch:
+                return False
             generation = self.epoch
             if self.cancelled is not None and self.cancelled.is_set():
                 return False
@@ -191,16 +197,13 @@ class Academic:
                             if generation!=self.epoch: raise ServiceError(409,"学校账号已切换")
                             self.calendar_cookie=cookie
                         return rows
-                    year, part = term()
-                    data = query(
-                        cookie, False, {"xnm": year, "xqm": part, "kzlx": "ck"}
-                    )
+                    data = teaching_profile(cookie, min(35, max(0.1, deadline - time.monotonic())))
                     verify_student(data, self.expected_students)
                 except ServiceError as err:
                     if err.status == 409:
                         raise
                     continue
-                except school.SchoolError:
+                except (school.SchoolError, TimeoutError):
                     continue
                 with self.lock:
                     if generation != self.epoch:
@@ -237,14 +240,31 @@ class Academic:
         if op=="campusConnect":
             return self.sign_in(args["start"])
         if op == "academicLogin":
+            with self.lock:
+                self.epoch += 1
             return self.sign_in()
-        cookie = self.store.read("academic")
+        with self.lock:
+            generation = self.epoch
+            cookie = self.store.read("academic")
         if op in ("academicSession", "resumeAcademic"):
-            if not cookie:
-                return False if op == "academicSession" else None
             year, part = term()
+            retry_login = op == "resumeAcademic" and args.get("round") == 2
             try:
-                current = lessons(cookie, year, part)
+                current = None
+                if cookie:
+                    try:
+                        current = lessons(cookie, year, part, expected=self.expected_students)
+                    except ServiceError as error:
+                        if not retry_login or error.status != 401:
+                            raise
+                if current is None:
+                    if not retry_login or not self.sign_in(interactive=False, generation=generation):
+                        return False if op == "academicSession" else None
+                    with self.lock:
+                        if generation != self.epoch:
+                            return None
+                        cookie = self.store.read("academic")
+                    current = lessons(cookie, year, part, expected=self.expected_students)
                 if op == "academicSession":
                     return True
                 result = {"year": year, "part": part, "term": current}
@@ -252,8 +272,13 @@ class Academic:
                     result["grades"] = grades(cookie)
                 except (ServiceError, school.SchoolError):
                     pass
-                return result
-            except (ServiceError, school.SchoolError):
+                with self.lock:
+                    return result if generation == self.epoch else None
+            except ServiceError as error:
+                if error.status == 409 and op == "resumeAcademic":
+                    return {"retryable": False}
+                return False if op == "academicSession" else None
+            except school.SchoolError:
                 return False if op == "academicSession" else None
         if op == "academicCourses":
             year, part = term()

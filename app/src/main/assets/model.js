@@ -11,6 +11,10 @@ const Model = (() => {
   function add(date,n) { return new Date(Date.parse(date+'T00:00:00Z')+n*day).toISOString().slice(0,10); }
   function weekday(date) { return (new Date(date+'T00:00:00Z').getUTCDay()+6)%7; }
   function monday(date) { return add(date,-weekday(date)); }
+  function hoursMinutes(milliseconds) {
+    const minutes=Math.ceil(milliseconds/60000);
+    return Math.floor(minutes/60)+' 小时 '+(minutes%60)+' 分钟';
+  }
   function due(value, now=Date.now(), submission='提交状态待确认') {
     const ms = Date.parse(value)-now;
     if(!Number.isFinite(ms)) return {label:'未设截止日期',tone:'plain'};
@@ -19,7 +23,7 @@ const Model = (() => {
       return {label:(missing?'已截止未交':'已截止')+' · '+dateFmt.format(new Date(value)),tone:missing?'late':'plain'};
     }
     const pending=submission==='未提交'||submission==='提交状态待确认';
-    if(ms<=day) return {label:'剩 '+Math.ceil(ms/60000)+' 分钟',tone:pending?'urgent':'plain'};
+    if(ms<=day) return {label:'剩 '+hoursMinutes(ms),tone:pending?'urgent':'plain'};
     if(ms<=3*day) return {label:'剩 '+Math.ceil(ms/3600000)+' 小时',tone:pending?'soon':'plain'};
     return {label:dateFmt.format(new Date(value)),tone:'calm'};
   }
@@ -329,6 +333,6 @@ const Model = (() => {
       title:row.assignment.name||row.title||'控制面板事项',due:row.assignment.due_at||row.due_at||row.assignment.lock_at||row.lock_at||null}))
       .sort((a,b)=>(Date.parse(a.due)||Infinity)-(Date.parse(b.due)||Infinity)||compareNames(a.title,b.title));
   }
-  return {semesterGrades,dayTimeline,minutes,clockLabel,campusEvents,campusExtras,dateKey,add,monday,weekday,starts,termKey,termName,weeks,due,eventsForWeek,termsForDates,distinct,courseFolder,todoRows,dateFmt,assignmentScore,scoreTone,assignmentListPath,assignmentStatus,submissionStatus,deadline,compareNames,byName};
+  return {semesterGrades,dayTimeline,minutes,clockLabel,campusEvents,campusExtras,dateKey,add,monday,weekday,starts,termKey,termName,weeks,due,hoursMinutes,eventsForWeek,termsForDates,distinct,courseFolder,todoRows,dateFmt,assignmentScore,scoreTone,assignmentListPath,assignmentStatus,submissionStatus,deadline,compareNames,byName};
 })();
 if(typeof module!=='undefined')module.exports=Model;

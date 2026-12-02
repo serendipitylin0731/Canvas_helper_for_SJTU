@@ -43,30 +43,38 @@ final class Academic {
     }
 
     /** Opportunistic startup sync. Interactive school login remains an explicit user action. */
-    JSONObject resume(BooleanSupplier current, boolean freshPortal, String student) throws Exception {
+    JSONObject resume(BooleanSupplier current, boolean freshPortal, String student, boolean retry) throws Exception {
         if (!current.getAsBoolean()) return null;
         CookieManager jar=CookieManager.getInstance();
-        AcademicRecovery session=new AcademicRecovery(jar::getCookie,current,userAgent,freshPortal);
-        if (freshPortal && !session.trySso()) return null;
-        boolean recovered=freshPortal;
+        AcademicRecovery recovered=null;
         int[] term=currentTerm();
-        JSONObject timetable;
-        try {
-            timetable=lessons(term[0],term[1],freshPortal ? session : null,student);
-        } catch (LoginRequired expired) {
-            if (freshPortal || !session.trySso()) return null;
-            recovered=true;
-            try { timetable=lessons(term[0],term[1],session,student); }
-            catch (LoginRequired needsLogin) { return null; }
+        JSONObject timetable=null;
+        if(retry && (!freshPortal || !student.isEmpty())){
+            // Follow the official entry again in the student's WebView profile, without opening a login window.
+            JSONObject raw=browser.request(LESSON,termBody(term[0],term[1]),current);
+            timetable=lessonData(raw,student);
+            if(freshPortal && !student.equalsIgnoreCase(timetable.optString("_schoolStudent","")))return null;
+        }else{
+            if(!freshPortal){
+                try {timetable=lessons(term[0],term[1],null,student);}
+                catch(LoginRequired expired){/* Recover the expired portal session through jAccount below. */}
+            }
+            if(timetable==null){
+                // Give the SSO exchange its own timeout after the initial protected query completes.
+                recovered=new AcademicRecovery(jar::getCookie,current,userAgent,freshPortal);
+                if(!recovered.trySso())return null;
+                timetable=lessons(term[0],term[1],recovered,student);
+            }
         }
         Object studentId=timetable.remove("_schoolStudent");
         JSONObject snapshot=new JSONObject().put("year",term[0]).put("part",term[1]).put("term",timetable)
             .put("_schoolStudent",studentId);
         if(student.isEmpty() && studentId instanceof String)student=(String)studentId;
-        try { snapshot.put("grades",grades(recovered ? session : null,student)); }
+        try { snapshot.put("grades",grades(recovered,student)); }
         catch (IOException | JSONException ignored) { /* The verified timetable remains available on its own. */ }
         if (!current.getAsBoolean()) return null;
-        if(!recovered)return snapshot;
+        if(recovered==null)return snapshot;
+        AcademicRecovery session=recovered;
         // Activity ownership changes and manual login starts are dispatched on this same looper.
         FutureTask<Boolean> commit=new FutureTask<>(()->session.commit(jar::setCookie));
         Handler ui=new Handler(Looper.getMainLooper());
@@ -188,9 +196,16 @@ final class Academic {
         return data;
     }
 
+    private static String termBody(int year,int part) {
+        return "xnm="+year+"&xqm="+part+"&kzlx=ck";
+    }
+
     private JSONObject lessons(int year,int part,AcademicRecovery session,String student) throws Exception {
         if(year<1980 || year>2100 || !(part==3 || part==12 || part==16)) throw new IOException("学期参数无效");
-        JSONObject j=query(LESSON,"xnm="+year+"&xqm="+part+"&kzlx=ck",session);
+        return lessonData(query(LESSON,termBody(year,part),session),student);
+    }
+
+    private JSONObject lessonData(JSONObject j,String student) throws Exception {
         JSONArray list=j.getJSONArray("kbList"), out=new JSONArray();
         for(int i=0;i<list.length();i++){
             JSONObject a=list.getJSONObject(i), row=new JSONObject();

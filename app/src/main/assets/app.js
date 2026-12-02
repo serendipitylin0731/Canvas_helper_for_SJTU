@@ -369,19 +369,26 @@ function sourcesFor(page){
   if(['courses','course','assignment'].includes(page))return ['canvas'];
   return ['canvas','academic'];
 }
-function checkBrowserSchools(sources){
+function checkBrowserSchools(sources,startup=false){
   if(pendingBrowserCheck)return pendingBrowserCheck;
   rememberSignOut(false);
   const attempt=++loginGeneration;
-  pendingBrowserCheck=call('checkSchools',{sources}).then(result=>{
+  async function check(requested){
+    const result=await call('checkSchools',{sources:requested});
     if(attempt!==loginGeneration)return;
     const before=state;
     apply(result);
     if(before.user!==result.user||before.academicStatus!==result.academicStatus||before.canvasStatus!==result.canvasStatus){
       render();
-      if(result.academicStatus==='ready')restoreAcademic();
+      if(result.academicStatus==='ready')restoreAcademic(false);
       if(result.connected)handleIncoming();
     }
+    return result;
+  }
+  pendingBrowserCheck=check(sources).then(async first=>{
+    if(!startup||!['unreadable','invalid'].includes(first?.academicStatus))return;
+    await academicRetryDelay();
+    if(attempt===loginGeneration&&!signedOut())await check(['academic']);
   }).catch(e=>toast(e.message)).finally(()=>{
     pendingBrowserCheck=null;
     for(const control of document.querySelectorAll('[data-school-check]')){
@@ -1332,6 +1339,8 @@ function schoolReader(read,kind='schedule'){
   if(state.browserDirect&&state.academicStatus!=='ready')return;
   pageReaders.push(async(store,visible)=>{
     if(syncing)throw Error('教务正在同步，请稍后再刷新');
+    // A user refresh takes ownership of this sync, including any pending sign-in.
+    if(resumingAcademic){resumingAcademic=false;portalEpoch++;paintSync();}
     const epoch=portalEpoch;
     const active=()=>visible()&&epoch===portalEpoch;
     try{
@@ -1381,12 +1390,25 @@ function academicChanged(){
   if(!state.connected&&!state.browserDirect&&!academicViews.length)render();
   else{academicViews.forEach(paint=>paint());paintSync();}
 }
-async function restoreAcademic(){
+function academicRetryDelay(){return new Promise(resolve=>setTimeout(resolve,1200));}
+async function restoreAcademic(retry=true){
+  if(resumingAcademic)return;
   const attempt=++portalEpoch,scheduleBefore=scheduleRevision,gradesBefore=gradeRevision;
+  const owner=state.user;
+  const active=()=>attempt===portalEpoch && state.user===owner && !signedOut();
   resumingAcademic=true;
   try{
-    const result=await call('resumeAcademic');
-    if(attempt!==portalEpoch || !result)return;
+    let result;
+    for(let round=1;round<=(retry?2:1);round++){
+      if(round===2)await academicRetryDelay();
+      if(!active())return;
+      try{result=await call('resumeAcademic',{round,attempt});}
+      catch(error){if(!retry || round===2 || /学号|账号已(?:更改|切换)|账号不同/.test(error.message))return;}
+      if(!active() || result?.retryable===false)return;
+      if(Array.isArray(result?.term?.lessons) || Array.isArray(result?.grades))break;
+      result=null;
+    }
+    if(!result)return;
     const key=result.year+'-'+result.part,now=new Date().toISOString();
     if(scheduleBefore===scheduleRevision && /^\d{4}-(3|12|16)$/.test(key) && Array.isArray(result.term?.lessons)){
       save('terms',{...stored('terms',{}),[key]:termData(result.term)});save('scheduleAt',now);
@@ -1626,7 +1648,7 @@ async function startApp(){
     apply({...saved,connected:false});
     if(saved.browserDirect){
       render();
-      if(!signedOut())checkBrowserSchools(['canvas','academic']);
+      if(!signedOut())checkBrowserSchools(['canvas','academic'],true);
     }else if(saved.hostedSSOUnavailable||saved.signedOut||signedOut())render();
     else unifiedLogin(false,true);
   }catch(e){
