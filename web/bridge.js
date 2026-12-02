@@ -226,8 +226,7 @@
   }
   async function operation(op,args) {
     if(op==='resumeSSO'||op==='loginSSO')return connectSSO(op==='loginSSO');
-    if(['state','login','resumeLogin'].includes(op)){
-      if(op==='login')browserOwner='';
+    if(op==='state'){
       const value=state(await rpc(op,args));startScan();return value;
     }
     if(op==='theme'){theme=args.value;local.setItem('canvas-web:theme',theme);return state(await rpc(op,args));}

@@ -32,7 +32,7 @@ final class Canvas {
 
     static Canvas account(Context c) throws Exception {
         var prefs=Vault.prefs(c);
-        if (!"sso".equals(prefs.getString("canvasMode",""))) return new Canvas(Vault.token(c));
+        if (!"sso".equals(prefs.getString("canvasMode",""))) throw new IOException("请先用 jAccount 登录 Canvas");
         String owner=prefs.getString("user","");
         Canvas api=browser();
         synchronized (Canvas.class) {

@@ -38,7 +38,7 @@ WEB_FILES = {
 MAX_BODY = 2 * 1024 * 1024
 PUBLIC_SIGN_IN_PATHS = frozenset(
     "/api/device/" + op
-    for op in ("state", "ready", "login", "resumeLogin", "loginSSO", "resumeSSO", "logout")
+    for op in ("state", "ready", "loginSSO", "resumeSSO", "logout")
 )
 
 
@@ -84,7 +84,7 @@ class Session:
 
     def restore_desktop(self, app):
         self.desktop_launched = True
-        self.school.token = app.desktop_store.read("canvas") or ""
+        app.desktop_store.write("canvas", "")  # Remove a personal Canvas key saved by an older version.
         key = app.desktop_store.read("ai")
         if key:
             self.personal = Gateway({"API_key": key}, app.directory)
@@ -305,7 +305,7 @@ class Handler(BaseHTTPRequestHandler):
             "platform": "desktop" if app.desktop_store else "web",
             "autoSSO": app.auto_sso,
             "oauthAvailable": app.oauth.configured,
-            "canvasTokenLoginOnly": bool(app.public and not app.oauth.configured),
+            "hostedSSOUnavailable": bool(app.public and not app.oauth.configured),
             "localWindowSSO": app.local_window is not None,
         }
         if app.local_window:
@@ -329,7 +329,7 @@ class Handler(BaseHTTPRequestHandler):
             if interactive:
                 raise ServiceError(401, "未完成学校登录，可再次使用 jAccount 登录。")
             return self.sso_state(session)
-        if app.local_window and (interactive or not session.school.token):
+        if app.local_window:
             if app.local_window.link(session, interactive, wait_for_window=False):
                 return self.sso_state(session)
             if interactive:
@@ -451,7 +451,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.command != "POST" or path not in PUBLIC_SIGN_IN_PATHS:
                 raise ServiceError(401, "请先登录 Canvas。")
         if session.refresh_token and not path.endswith(
-            ("/logout", "/login", "/resumeSSO", "/loginSSO", "/webSSOBind")
+            ("/logout", "/resumeSSO", "/loginSSO", "/webSSOBind")
         ):
             app.oauth.refresh(session)
         if path.startswith("/api/device/") and self.command == "POST":
@@ -524,42 +524,25 @@ class Handler(BaseHTTPRequestHandler):
             elif op == "aiChat":
                 self.answer(session.personal or app.ai,args)
                 return
-            else:
-                if op in ("login", "logout", "resumeLogin"):
-                    with session.lock:
-                        previous = session.school.user or session.school.web_identity
-                        if op == "logout" and app.local_window:
-                            app.local_window.forget(session)
-                        result = school.handle(self, session.school, op, args)
-                        if op == "login":
-                            if app.local_window:
-                                app.local_window.forget(session)
-                            if previous and previous != session.school.user:
-                                session.personal = None
-                            session.clear_oauth()
-                        if op == "logout":
-                            session.personal = None
-                            session.clear_oauth()
-                            if app.desktop_sso:
-                                app.desktop_sso.clear()
-                            if app.desktop_store:
-                                app.desktop_store.write("ai", "")
-                        if app.desktop_academic and op=="login" and app.desktop_store.read("owner")!=session.school.user:
-                            app.desktop_academic.clear()
-                            app.desktop_store.write("owner",session.school.user)
-                        if app.desktop_store and op in ("login", "logout"):
-                            app.desktop_store.write(
-                                "canvas", session.school.token or ""
-                            )
-                            if op == "logout":
-                                app.desktop_store.write("owner", "")
-                                if app.desktop_academic:
-                                    app.desktop_academic.clear()
-                                if app.clear_browser_cookies:
-                                    app.clear_browser_cookies()
-                                    self.new_cookie = self.session_id
-                else:
+            elif op == "logout":
+                with session.lock:
+                    if app.local_window:
+                        app.local_window.forget(session)
                     result = school.handle(self, session.school, op, args)
+                    session.personal = None
+                    session.clear_oauth()
+                    if app.desktop_sso:
+                        app.desktop_sso.clear()
+                    if app.desktop_store:
+                        app.desktop_store.write("ai", "")
+                        app.desktop_store.write("owner", "")
+                        if app.desktop_academic:
+                            app.desktop_academic.clear()
+                        if app.clear_browser_cookies:
+                            app.clear_browser_cookies()
+                            self.new_cookie = self.session_id
+            else:
+                result = school.handle(self, session.school, op, args)
             if (
                 isinstance(result, dict)
                 and "connected" in result

@@ -440,18 +440,6 @@ class SchoolSession:
 def handle(handler, session, op, args):
     if op == "state":
         return session.state()
-    if op in ("login", "resumeLogin"):
-        with session.lock:
-            token = session.token if op == "resumeLogin" else str(args.get("token", "")).strip()
-            if not token or len(token) > 4096 or any(ord(c)<32 or ord(c)>126 for c in token):
-                raise SchoolError("请输入有效的 Canvas 访问密钥")
-            user = str(Canvas(token).get("users/self/profile")["id"])
-            if session.user and user != session.user:
-                raise SchoolError("请先移除已保存账号")
-            if session.web_identity or session.canvas_cookie:
-                session.reset()
-            session.user, session.token, session.connected = user, token, True
-            return session.state()
     if op == "logout":
         session.reset()
         return True

@@ -263,7 +263,7 @@ function ask(title,body,yes){
   });
 }
 function workspaceHeader(route){
-  const guest=state.supportsSSO && !state.connected;
+  const guest=!state.connected;
   document.body.dataset.view=guest?'signin':'workspace';
   const brandRow=document.querySelector('.workspace-brand-row');
   brandRow.querySelector('.rail-toggle')?.remove();
@@ -306,8 +306,8 @@ function render(){
   if(webWorkspace)workspaceHeader(r);
   else if(stack.length>1){const b=button('',()=>window.back(),'back');b.append(icon('back'),el('span','','返回'));topBar.append(b);}
   else {const brand=el('div','brand'),mark=el('span','brand-mark');mark.append(icon('book'));brand.append(mark,el('span','','Canvas Helper'));topBar.append(brand);}
-  if(state.supportsSSO && !state.connected){
-    if(r.page==='login'||state.canvasTokenLoginOnly)login();else schoolLoginPage();
+  if(!state.connected){
+    schoolLoginPage();
     updateAssistant(r);return;
   }
   if(state.connected||academicActive){
@@ -324,43 +324,13 @@ function render(){
     const span=el('span','tab-icon');span.append(icon(symbol));b.append(span,el('span','',label));nav.append(b);
   }
   const views={home,courses:courseList,course:coursePage,assignment:assignmentPage,schedule,grades,settings,lesson:lessonPage,share:sharePage,anchors:anchorPage};
-  if(state.connected || (academicActive && ['schedule','grades','lesson','anchors','settings'].includes(r.page)))(views[r.page]||home)(r);
-  else if(r.page==='login')login();
-  else guestPage(r.page);
+  (views[r.page]||home)(r);
   if(['home','schedule','grades','settings','anchors'].includes(r.page)){
     const feedback=el('div');feedback.id='portal-feedback';main.prepend(feedback);paintSync();
   }
   updateAssistant(r);
   const refresh=topBar.querySelector('[aria-label="刷新"]');
   if(refresh&&!pageReaders.length)refresh.remove();
-}
-const guestViews={
-  home:['今日概览','连接 Canvas 后查看近期待办。'],
-  courses:['我的课程','连接 Canvas 后查看课程、作业和文件。'],
-  schedule:['本周日程','登录教学信息服务网查看课表。'],
-  grades:['教务成绩','登录教学信息服务网查看各学期正式成绩。']
-};
-function guestPage(page){
-  const [title,note]=guestViews[page]||guestViews.home;
-  heading(main,title,'上海交通大学');
-  if(page==='schedule'||page==='grades'){
-    empty(main,note,'登录教务',()=>syncPortal(page));
-    return;
-  }
-  const box=el('div','box guest-card');
-  if(restoring||signingIn){
-    const pending=el('p','',restoring?'正在自动登录 Canvas…':'正在验证访问密钥…');pending.setAttribute('role','status');box.append(pending);
-  }else{
-    box.append(el('h2','','Canvas 尚未登录'),el('p','half-note',loginError||note));
-    if(state.hasSaved)box.append(button('重试自动登录',restoreLogin,'btn primary'));
-    box.append(button(state.hasSaved?'输入访问密钥':'连接 Canvas',()=>go('login'),state.hasSaved?'text-btn':'btn primary'));
-  }
-  main.append(box);
-  if(page==='home'){
-    section(main,'今日日程',null,'查看本周',()=>root('schedule'));
-    if(academicActive)lessonSection(main,M.dateKey(),false);
-    else empty(main,'登录教学信息服务网查看今日课表。','登录教务',()=>syncPortal('schedule'));
-  }
 }
 function schoolLoginPage(){
   if(webWorkspace)heading(main,'登录工作台','交大统一身份认证');
@@ -369,7 +339,9 @@ function schoolLoginPage(){
   const localWindow=state.platform==='web' && state.localWindowSSO;
   const checking=restoring || state.ssoPending==='checking';
   const connecting=state.ssoPending==='connecting';
-  if(restoring || signingIn || state.ssoPending){
+  if(state.hostedSSOUnavailable){
+    card.append(el('p','half-note','本站尚未开通 jAccount 网页授权。可下载 Android 或 Windows 客户端，用 jAccount 登录。'));
+  }else if(restoring || signingIn || state.ssoPending){
     const label=el('p',connecting?'signin-progress':'',connecting?'正在登录…':
       checking?'正在检查已有的交大登录状态…':'请在学校页面完成 jAccount 认证…');
     label.setAttribute('role','status');card.append(label);
@@ -386,10 +358,7 @@ function schoolLoginPage(){
     if(loginError){const warning=el('p','sso-feedback',loginError);warning.setAttribute('role','status');card.append(warning);}
     const launch=button('用 jAccount 登录',()=>unifiedLogin(true),'btn primary wide');
     launch.dataset.ssoLogin='';card.append(launch);
-    const alternatives=el('details','sso-alternatives');
-    alternatives.append(el('summary','','其他连接方式'),button('使用 Canvas 个人访问密钥',()=>go('login'),'text-btn'));
-    if(state.hasSaved)alternatives.append(button('退出并清除本机账号',forgetAccount,'text-btn'));
-    card.append(alternatives);
+    if(state.hasSaved || state.user)card.append(button('退出并清除本机账号',forgetAccount,'text-btn'));
   }
   main.append(card);
 }
@@ -485,53 +454,16 @@ async function unifiedLogin(interactive,autoOpen=false){
     await unifiedLogin(true);
   }
 }
-async function restoreLogin(){
-  if(restoring||signingIn)return;
-  restoring=true;loginError='';render();
-  try{apply(await call('resumeLogin'));}
-  catch(e){
-    state.connected=false;
-    loginError=/401|密钥无效|密钥已过期/.test(e.message)?'已保存的访问密钥已失效，请重新输入。':'未能验证已保存的账号，可重试或输入访问密钥。';
-  }finally{restoring=false;render();handleIncoming();}
-}
 async function forgetAccount(){
   if(signingIn||restoring)throw Error('正在登录，请稍候');
   if(syncing)throw Error('正在同步，请稍候');
-  const title=state.supportsSSO?'退出当前账号？':'移除本机账号？';
+  const title='退出当前账号？';
   if(!await ask(title,'将清除本机的登录信息、课程对话、教务课表和成绩。','确认退出'))return;
   const user=state.user;resetAcademic();await call('logout');
-  if(state.supportsSSO)rememberSignOut(true);
+  rememberSignOut(true);
   if(user)assistant?.clearUser(user);
   for(const k of ['terms','anchors','scheduleAt','officialGrades','gradesAt','syncErrors','campusWeeks','campusLinked','personalEvents'])localStorage.removeItem('u'+user+k);
   cache.clear();courses=[];sharedFiles=[];loginError='';apply({...await call('state'),connected:false,user:''});root('home');
-}
-function login(){
-  heading(main,'连接 Canvas','上海交通大学');
-  const box=el('form','login-card'),label=el('label','','个人访问密钥');label.htmlFor='token';
-  const input=el('input','field');input.id='token';input.type='password';input.autocomplete='off';input.spellcheck=false;input.placeholder='粘贴 Canvas 访问密钥';
-  const submit=el('button','btn primary wide','连接账号');submit.type='submit';
-  const status=el('p','half-note');status.setAttribute('role','alert');
-  const remind=el('label','login-remind'),check=el('input');check.type='checkbox';check.checked=state.hasSaved?state.remind:true;remind.append(check,el('span','','提醒我即将截止的作业'));
-  const storageHint=document.querySelector('meta[name=canvas-desktop]')?'密钥由当前 Windows 用户加密保存在这台电脑上。':
-    document.querySelector('meta[name=canvas-web]')?'密钥保存在服务端的当前浏览器会话中，服务重启后需重新填写。':'密钥将加密保存在这台设备上。';
-  box.append(label,input,el('p','hint','在 Canvas 的「账户 → 设置」中生成访问密钥。'+storageHint));
-  if(!state.supportsSSO)box.append(remind);
-  box.append(submit,status);
-  box.addEventListener('submit',async e=>{
-    e.preventDefault();if(signingIn||restoring)return;if(!input.value.trim()){status.textContent='请输入访问密钥';return;}
-    signingIn=true;submit.disabled=true;submit.textContent='正在验证…';status.textContent='';
-    try{
-      apply(await call('login',{token:input.value}));input.value='';loginError='';
-      if(state.supportsSSO)rememberSignOut(false);
-      if(current().page==='login')stack.pop();
-      render();handleIncoming();
-      if(!state.supportsSSO && check.checked!==state.remind){apply(await call('remind',{on:check.checked}));if(check.checked&&!state.remind)toast('可在设置中开启截止提醒');}
-    }
-    catch(err){status.textContent=err.message;if(!box.isConnected)loginError=err.message;}
-    finally{signingIn=false;submit.disabled=false;submit.textContent='连接账号';if(!box.isConnected&&!state.connected)render();}
-  });
-  main.append(box,button('打开 Canvas 账户设置',()=>openWeb('https://oc.sjtu.edu.cn/profile/settings','Canvas 账户设置'),'text-btn'));
-  if(state.hasSaved)main.append(button('移除已保存账号',forgetAccount,'text-btn'));
 }
 const courseQuery='include[]=term&include[]=teachers&include[]=total_scores';
 async function allCourses(store=cache){
@@ -1541,14 +1473,8 @@ async function startApp(){
   try{
     const saved=await call('state');
     apply({...saved,connected:false});
-    if(saved.canvasTokenLoginOnly){
-      if(saved.hasSaved&&!signedOut())restoreLogin();else render();
-    }else if(saved.supportsSSO){
-      if(saved.signedOut||signedOut())render();else unifiedLogin(false,true);
-    }else{
-      restoreAcademic();
-      if(saved.hasSaved)restoreLogin();else render();
-    }
+    if(saved.hostedSSOUnavailable||saved.signedOut||signedOut())render();
+    else unifiedLogin(false,true);
   }catch(e){
     state.connected=false;state.supportsSSO=true;loginError='未能读取本机登录状态，请重新打开学校登录。';render();
   }

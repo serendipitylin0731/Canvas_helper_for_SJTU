@@ -14,7 +14,7 @@ public final class ReminderJob extends JobService {
 
     static void schedule(Context c) {
         JobScheduler jobs=c.getSystemService(JobScheduler.class);
-        if(!Vault.prefs(c).getBoolean("remind",false) || Vault.prefs(c).getString("user","").isEmpty()) {
+        if(!Vault.prefs(c).getBoolean("remind",false) || !"sso".equals(Vault.prefs(c).getString("canvasMode",""))) {
             jobs.cancel(JOB); return;
         }
         c.getSystemService(NotificationManager.class).createNotificationChannel(

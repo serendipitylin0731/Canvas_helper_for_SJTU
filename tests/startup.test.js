@@ -28,9 +28,9 @@ function launch(saved, authenticate, school = async () => null, sso) {
         operations.push(op);
         Promise.resolve().then(() => {
           if (op === 'state') return sso?.state ? sso.state(snapshot) : snapshot;
-          if (op === 'resumeLogin') return authenticate(snapshot);
+
           if (op === 'resumeAcademic') return school();
-          if (op === 'resumeSSO') return sso.resume(snapshot);
+          if (op === 'resumeSSO') return (sso?.resume || authenticate || (s => s))(snapshot);
           if (op === 'loginSSO') return sso.login(snapshot);
           if (op === 'logout') return true;
           if (op === 'ready') { nativeReady(); return true; }
@@ -70,7 +70,7 @@ test('automatic login finishes before showing a saved account and opens the pend
   app.run("window.incoming('assignment/1/2','')");
   await app.ready;
   await new Promise(setImmediate);
-  assert.deepEqual(app.operations, ['state', 'resumeAcademic', 'resumeLogin', 'ready']);
+  assert.deepEqual(app.operations, ['state', 'resumeSSO', 'ready', 'resumeAcademic']);
   assert.equal(app.frames[0].connected, false);
   assert.equal(app.frames[0].restoring, true);
   assert.equal(app.frames.at(-1).page, 'assignment');
@@ -88,29 +88,29 @@ test('a connection error keeps the guest view and saved credentials available fo
   assert.equal(app.frames.at(-1).page, 'home');
   assert.equal(app.frames.at(-1).connected, false);
   assert.equal(app.run('state.hasSaved'), true);
-  assert.match(app.run('loginError'), /重试/);
+  assert.match(app.run('loginError'), /网络超时/);
   online = true;
-  await app.run('restoreLogin()');
+  await app.run('unifiedLogin(false)');
   assert.equal(app.run('state.connected'), true);
-  assert.deepEqual(app.operations, ['state', 'resumeAcademic', 'resumeLogin', 'ready', 'resumeLogin']);
+  assert.deepEqual(app.operations, ['state', 'resumeSSO', 'ready', 'resumeSSO', 'resumeAcademic']);
 });
 
-test('an expired token opens the signed-out home and offers a replacement token', async () => {
-  const app = launch(true, () => { throw new Error('密钥无效（HTTP 401）'); });
+test('unconfigured hosted browsers never prompt for a personal token or start a doomed redirect', async () => {
+  const app = launch(false, null, async () => null, {
+    platform:'web', state:s=>({...s,hostedSSOUnavailable:true})
+  });
   await app.ready;
-  await new Promise(setImmediate);
-  assert.equal(app.run('state.connected'), false);
-  assert.match(app.run('loginError'), /已失效/);
-  assert.deepEqual(app.operations, ['state', 'resumeAcademic', 'resumeLogin', 'ready']);
+  assert.equal(app.frames.at(-1).connected,false);
+  assert.deepEqual(app.operations,['state','ready']);
 });
 
 test('a fresh install enters the signed-out home without requesting Canvas data', async () => {
-  const app = launch(false, () => { throw new Error('Unexpected profile request'); });
+  const app = launch(false, s => s);
   await app.ready;
   await new Promise(setImmediate);
   assert.equal(app.frames.at(-1).page, 'home');
   assert.equal(app.frames.at(-1).connected, false);
-  assert.deepEqual(app.operations, ['state', 'resumeAcademic', 'ready']);
+  assert.deepEqual(app.operations, ['state', 'resumeSSO', 'ready']);
 });
 
 const response = {
@@ -131,37 +131,16 @@ test('a pending academic connection does not delay Canvas or the native ready si
   assert.equal(app.run('resumingAcademic || academicActive'), false);
 });
 
-test('official data is usable under the saved account when Canvas validation fails', async () => {
-  const app = launch(true, () => { throw Error('401'); }, () => response);
-  await app.ready;
-  await new Promise(setImmediate);
-  assert.equal(app.run('state.connected'), false);
-  assert.equal(app.run('academicActive'), true);
-  assert.equal(JSON.parse(app.cache.get('ufixtureterms'))['2026-3'].lessons[0].kcmc, '示例课程');
-  assert.equal(JSON.parse(app.cache.get('ufixtureofficialGrades'))[0].cj, '90');
-});
-
-test('guest academic results stay in memory and disappear when a Canvas account is bound', async () => {
-  const app = launch(false, null, () => response);
-  await app.ready;
-  await new Promise(setImmediate);
-  assert.equal(app.run("stored('officialGrades',[])[0].cj"), '90');
-  assert.equal(app.run('academicActive'), true);
-  assert.equal(app.cache.size, 0);
-  app.run("apply({user:'another',connected:true,hasSaved:true})");
-  assert.equal(app.run('academicActive'), false);
-  assert.equal(app.run("stored('officialGrades',[]).length"), 0);
-});
-
-test('an old academic reply cannot populate a newly selected account', async () => {
-  let finish;
-  const app = launch(false, null, () => new Promise(resolve => { finish = resolve; }));
-  await app.ready;
-  app.run("apply({user:'another',connected:true,hasSaved:true})");
-  finish(response);
-  await new Promise(setImmediate);
-  assert.equal(app.cache.size, 0);
-  assert.equal(app.run('academicActive'), false);
+test('guest and expired school sessions cannot restore another student’s grades', async () => {
+  for (const saved of [true, false]) {
+    const app = launch(saved, () => { throw Error('学校会话过期'); }, () => response);
+    await app.ready;
+    await new Promise(setImmediate);
+    assert.equal(app.run('state.connected'), false);
+    assert.equal(app.run('academicActive'), false);
+    assert.equal(app.cache.size, 0);
+    assert.ok(!app.operations.includes('resumeAcademic'));
+  }
 });
 
 const settle = () => new Promise(setImmediate);

@@ -158,7 +158,7 @@ class ServerTests(unittest.TestCase):
             401,
         )
 
-    def test_hosted_web_login_authenticates_one_student_without_pairing(self):
+    def test_unconfigured_hosted_web_never_accepts_personal_canvas_tokens(self):
         self.app.public = "https://campus.example"
         self.app.origins = {self.app.public}
         headers = {
@@ -171,17 +171,12 @@ class ServerTests(unittest.TestCase):
         headers["Cookie"] = result[1]["Set-Cookie"].split(";")[0]
         self.assertIn(b'/web/bridge.js', result[2])
         self.assertNotIn("配对码".encode(), result[2])
-        self.assertTrue(json.loads(self.request("POST", "/api/device/state", {}, headers)[2])["canvasTokenLoginOnly"])
+        self.assertTrue(json.loads(self.request("POST", "/api/device/state", {}, headers)[2])["hostedSSOUnavailable"])
         for path in ("/api/device/aiChat", "/api/ai/chat", "/api/device/api", "/api/pair"):
             self.assertEqual(self.request("POST", path, {"token": self.app.token}, headers)[0], 401)
-        self.assertNotEqual(self.request("POST", "/api/device/login", {"token": ""}, headers)[0], 200)
-        with patch("web.school.Canvas.get", return_value={"id": 42}) as profile:
-            status, _, body = self.request("POST", "/api/device/login", {"token": "student-token"}, headers)
-            profile.assert_called_once_with("users/self/profile")
-        self.assertEqual(status, 200)
-        self.assertEqual(json.loads(body)["user"], "42")
-        self.assertEqual(self.request("POST", "/api/device/aiConfig", {}, headers)[0], 200)
-        guest = {k: v for k, v in headers.items() if k != "Cookie"}
-        self.assertEqual(self.request("POST", "/api/device/aiConfig", {}, guest)[0], 401)
-        self.assertEqual(self.request("POST", "/api/device/logout", {}, headers)[0], 200)
-        self.assertEqual(self.request("POST", "/api/device/aiConfig", {}, headers)[0], 401)
+        with patch("web.school.Canvas.get") as profile:
+            for path in ("/api/device/login", "/api/device/resumeLogin"):
+                self.assertEqual(self.request("POST", path, {"token": "old-student-token"}, headers)[0], 401)
+            profile.assert_not_called()
+        self.assertEqual(self.request("POST", "/api/device/loginSSO", {}, headers)[0], 409)
+        self.assertFalse(json.loads(self.request("POST", "/api/device/state", {}, headers)[2])["connected"])

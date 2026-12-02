@@ -47,6 +47,7 @@ public final class MainActivity extends Activity {
         frame=new FrameLayout(this);
         campusSession=new CampusCalendarSession(frame);
         setContentView(frame);
+        if(Vault.prefs(this).contains("secret"))Vault.prefs(this).edit().remove("secret").remove("iv").apply();
         initWeb();
         incoming(getIntent());
         ReminderJob.schedule(this);
@@ -133,7 +134,7 @@ public final class MainActivity extends Activity {
     private void reply(int call,Object value,Exception error){replyTo(web,call,value,error);}
     private JSONObject state() throws JSONException{
         var p=Vault.prefs(this);
-        boolean saved=p.contains("secret") || "sso".equals(p.getString("canvasMode",""));
+        boolean saved="sso".equals(p.getString("canvasMode",""));
         return new JSONObject().put("supportsSSO",true).put("platform","android").put("signedOut",p.getBoolean("signedOut",false))
             .put("connected",verified && saved).put("hasSaved",saved)
             .put("user",p.getString("user",""))
@@ -280,30 +281,6 @@ public final class MainActivity extends Activity {
                     case "resumeSSO":
                     case "loginSSO": runOnUiThread(()->schoolSignIn(owner,call,"loginSSO".equals(op)));return;
                     case "ready":runOnUiThread(()->{if(owner==web){ready=true;signal();pageVisibility();}});result=true;break;
-                    case "resumeLogin":
-                    case "login":{
-                        synchronized(accountLock){
-                            boolean resume="resumeLogin".equals(op);
-                            String token=resume?Vault.token(MainActivity.this):a.getString("token").trim();
-                            String user=new Canvas(token).verifyUser();
-                            if(owner!=web || isDestroyed())return;
-                            String previous=Vault.prefs(MainActivity.this).getString("user","");
-                            if(!previous.isEmpty() && !previous.equals(user))throw new IOException("请先移除已保存账号，再连接其他账号");
-                            if(!resume){
-                                if(previous.isEmpty()){
-                                    academicEpoch.incrementAndGet();
-                                    CookieManager jar=CookieManager.getInstance();
-                                    boolean unbound=jar.getCookie(Academic.SITE+"/jaccountlogin")!=null
-                                        || jar.getCookie("https://jaccount.sjtu.edu.cn/jaccount/jalogin")!=null
-                                        || jar.getCookie("https://jaccount.sjtu.edu.cn/oauth2/authorize")!=null;
-                                    Vault.prefs(MainActivity.this).edit().putBoolean("academicNeedsLink",unbound).apply();
-                                }
-                                Vault.save(MainActivity.this,token,user);
-                            }
-                            verified=true;result=state();
-                        }
-                        break;
-                    }
                     case "logout":{
                         if(submitting.get())throw new IOException("文件正在提交，请稍候");
                         synchronized(accountLock){
