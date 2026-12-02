@@ -46,6 +46,27 @@ const Model = (() => {
     ['2026-05-01','2026-05-05'],['2026-06-19','2026-06-21'],['2026-09-25','2026-09-27'],['2026-10-01','2026-10-07']];
   const substitutions={'2026-01-04':'2026-01-02','2026-05-09':'2026-05-04',
     '2026-09-20':'2026-10-02','2026-10-10':'2026-10-06'};
+  function termsForDates(date,week,terms,anchors){
+    const first=week?monday(date):date,year=Number(first.slice(0,4));
+    const calendar=[];
+    for(let y=year-2;y<=year+1;y++){
+      for(const [part,estimate] of [[3,y+'-09-01'],[12,(y+1)+'-02-01'],[16,(y+1)+'-07-01']]){
+        const key=y+'-'+part;
+        calendar.push({key,start:anchors[key]||terms[key]?.start||starts[key]||estimate});
+      }
+    }
+    calendar.sort((a,b)=>b.start.localeCompare(a.start));
+    const keys=new Set();
+    for(let i=0;i<(week?7:1);i++){
+      const d=add(first,i),teaching=substitutions[d]||d;
+      keys.add(calendar.find(term=>term.start<=teaching).key);
+    }
+    // Overlapping teaching calendars can both contribute to the displayed dates.
+    for(const lesson of eventsForWeek(terms,anchors,date)){
+      if(week||lesson.date===date)keys.add(termKey(lesson.term));
+    }
+    return [...keys].filter(Boolean);
+  }
   function periodRanges(raw) {
     const text=String(raw||'').normalize('NFKC').replace(/[第节\s]/g,'').replace(/^\((.*)\)$/,'$1');
     if(!text)return [];
@@ -137,6 +158,6 @@ const Model = (() => {
       title:row.assignment?.name||row.title||'控制面板事项',due:row.assignment?.due_at||row.due_at||null}))
       .sort((a,b)=>(Date.parse(a.due)||Infinity)-(Date.parse(b.due)||Infinity));
   }
-  return {dateKey,add,monday,weekday,starts,termKey,termName,weeks,due,eventsForWeek,timetableDay,distinct,todoRows,dateFmt,assignmentScore};
+  return {dateKey,add,monday,weekday,starts,termKey,termName,weeks,due,eventsForWeek,termsForDates,timetableDay,distinct,todoRows,dateFmt,assignmentScore};
 })();
 if(typeof module!=='undefined')module.exports=Model;

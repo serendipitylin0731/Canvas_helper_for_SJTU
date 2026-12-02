@@ -76,3 +76,11 @@ test('assignment grades use earned points followed by possible points',()=>{
   assert.equal(format(null,100,undefined),'未评分');
   assert.equal(M.assignmentScore({points_possible:100,submission:{excused:true}}),'已免交');
 });
+
+test('refresh selects the teaching terms for the displayed dates, including historical and overlapping terms',()=>{
+  assert.deepEqual(M.termsForDates('2026-07-03',true,{},{}),['2025-12']);
+  assert.deepEqual(M.termsForDates('2026-07-06',true,{},{}),['2025-16']);
+  assert.deepEqual(M.termsForDates('2028-10-01',false,{},{}),['2028-3']);
+  const terms={'2025-12':{start:'2026-03-02',lessons:[{xqj:1,zcd:'19周',jcs:'1-2'}]}};
+  assert.deepEqual(new Set(M.termsForDates('2026-07-06',true,terms,{})),new Set(['2025-12','2025-16']));
+});

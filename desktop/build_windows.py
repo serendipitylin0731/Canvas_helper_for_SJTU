@@ -7,6 +7,7 @@ import sys
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
+VERSION = "1.4.9"
 
 
 def main():
@@ -24,9 +25,9 @@ def main():
             "--icon",
             str(root / "desktop/mark.ico"),
             "--name",
-            "Canvas-Helper-1.4.8-Windows-x64",
+            f"Canvas-Helper-{VERSION}-Windows-x64",
             "--distpath",
-            str(root / "release"),
+            str(root / "release" / VERSION),
             "--specpath",
             temporary,
             "--workpath",

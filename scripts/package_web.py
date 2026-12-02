@@ -4,12 +4,12 @@ from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "1.4.8"
+VERSION = "1.4.9"
 
 
 def package():
-    release = ROOT / "release"
-    release.mkdir(exist_ok=True)
+    release = ROOT / "release" / VERSION
+    release.mkdir(parents=True, exist_ok=True)
     web = ROOT / "web"
     extension = web / "portal-extension"
     with ZipFile(

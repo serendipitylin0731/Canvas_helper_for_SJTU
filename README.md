@@ -20,7 +20,7 @@ python3 -m web.server
 
 Windows 也可使用 `py -3 -m web.server`。默认地址为 `http://127.0.0.1:8765/`。运行 `python3 -m web.server --port 13333` 可改用 `http://127.0.0.1:13333/`。网页中输入的 Canvas 密钥仅留在当前浏览器对应的服务端内存会话，服务重启或会话过期后需重新输入。课程对话和已导入的教务数据按账号保存在浏览器本地。
 
-**本机网页登录**　在 Windows x64 或带 Windows 互操作的 WSL 中，点击「用 jAccount 登录」会把学校官方认证窗口置于浏览器前方。再次点击登录会唤起已打开的认证窗口。完成认证后，窗口会隐藏，原网页显示「正在登录」，并在 Canvas 与教务连接后进入工作台。浏览器无需安装扩展。等待认证时可以切回学校窗口或取消登录。Windows 可直接运行 `Canvas-Helper-1.4.8-Windows-x64.exe --serve-web --port 13333`。配置了 GTK/WebKit 的 Linux 图形桌面也可以使用学校窗口。
+**本机网页登录**　在 Windows x64 或带 Windows 互操作的 WSL 中，点击「用 jAccount 登录」会把学校官方认证窗口置于浏览器前方。再次点击登录会唤起已打开的认证窗口。完成认证后，窗口会隐藏，原网页显示「正在登录」，并在 Canvas 与教务连接后进入工作台。浏览器无需安装扩展。等待认证时可以切回学校窗口或取消登录。Windows 可直接运行 `Canvas-Helper-1.4.9-Windows-x64.exe --serve-web --port 13333`。配置了 GTK/WebKit 的 Linux 图形桌面也可以使用学校窗口。
 
 **托管网页**　学校已为应用开通 Canvas Developer Key 的站点，可在服务端设置 `CANVAS_CLIENT_ID`、`CANVAS_CLIENT_SECRET`，并登记 `https://站点域名/auth/canvas/callback` 为回调地址。点击登录后，当前浏览器标签页会跳转到 Canvas 官方 OAuth 授权页，经学校 jAccount 登录后自动回到应用。应用密钥仅存于服务器。该方式授予 Canvas 访问权限，远程网页的教务数据可使用学校官网导出后导入。服务器部署及 AI 配对见下节。[Canvas 官方 OAuth 文档](https://developerdocs.instructure.com/services/canvas/oauth2/file.oauth)
 
@@ -53,6 +53,8 @@ Windows 也可使用 `py -3 -m web.server`。默认地址为 `http://127.0.0.1:8
 - **课表** 用上一周、下一周或日期选择器跨学期浏览。周课表按节次对齐，连堂课跨行显示，同一节的多门课并排显示。窄屏可横向滑动，也可轻触日期查看当天。轻触课程可查看教师、地点、教学班和节次。尚未同步教务时，页面仍可显示教师发布的 Canvas 课程日历事件。
 - **成绩** 底部「成绩」按学期显示本科教务网已发布的正式成绩及学分。课程内的「课程评分」显示该课程的 Canvas 当前评分、课程总评及各项作业得分。作业详情和课程评分列表均按「得分/满分」展示，例如 96/100。
 - **外观与账户** 设置提供跟随系统、浅色和深色三种模式。浅色模式使用近白底色和白色卡片，深色模式使用近黑底色和炭灰卡片。书本图标、主要按钮和选中项使用交大校徽标准红（#C8161E），深色模式中的红色小字和线条适度提亮。背景有缓慢移动的灰色光影，退至后台时暂停，并遵循减少动态效果设置。退出会清除本机账号、教务缓存和网页登录状态。[上海交通大学色彩规范](https://vi.sjtu.edu.cn/index.php/articles/base/3)
+
+顶部的刷新按钮会保留当前内容，在后台核对本页的数据。首页和课表读取 Canvas 与所选日期对应的教务排课，成绩页读取各学期的教务成绩，课程和作业页读取 Canvas。内容变化时提示「更新完成」，相同时提示「已经是最新版」。需要补齐多个学期的课表时，可使用「同步教务课表」。
 
 ## 课表日期
 
@@ -89,4 +91,4 @@ adb shell am start -n cn.sjtu.canvashelper.test/cn.sjtu.canvashelper.ShareFixtur
 
 ## 其他平台打包
 
-先在 Windows x64 上安装 `desktop/requirements.txt`，运行 `py -3 desktop/build_windows.py` 生成自带 Python 的桌面 EXE。再运行 `python3 scripts/package_web.py`，会将已构建的 EXE 随网页版 ZIP 分发，并生成单独的浏览器扩展 ZIP。三个平台的分发产物均放在 Git 忽略的 `release/` 目录。
+先在 Windows x64 上安装 `desktop/requirements.txt`，运行 `py -3 desktop/build_windows.py` 生成自带 Python 的桌面 EXE。再运行 `python3 scripts/package_web.py`，会将已构建的 EXE 随网页版 ZIP 分发，并生成单独的浏览器扩展 ZIP。三个平台的分发产物均放在 Git 忽略的 `release/<版本号>/` 目录。

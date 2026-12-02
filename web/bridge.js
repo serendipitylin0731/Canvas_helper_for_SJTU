@@ -233,6 +233,7 @@
     if(op==='academicLogin')return academicLogin();
     if(op==='academicSession')return false; // A manual sync always offers a fresh export.
     if(op==='resumeAcademic'||op==='scores'||op==='lessons'){
+      if(args.live)throw Error('当前未连接教务网，请同步教务或导入新的教务文件');
       const data=snapshot();
       if(op==='resumeAcademic'){
         if(!data)return null;

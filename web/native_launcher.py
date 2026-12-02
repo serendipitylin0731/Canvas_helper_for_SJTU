@@ -19,7 +19,7 @@ def is_wsl():
 def bundled_host(root):
     if os.name != "nt" and not is_wsl():
         return None
-    for path in (root / WINDOWS_HOST, root / "release" / WINDOWS_HOST):
+    for path in (root / WINDOWS_HOST, root / "release" / VERSION / WINDOWS_HOST, root / "release" / WINDOWS_HOST):
         if path.is_file():
             return path
     return None

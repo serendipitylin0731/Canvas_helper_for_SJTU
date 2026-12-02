@@ -83,7 +83,7 @@ test('this term is saved and displayed while the historical grade query is still
     }
     throw Error(operation);
   });
-  app.run('let painted=0;render=()=>{painted++}');
+  app.run('let painted=0;academicViews.push(()=>{painted++})');
   const sync = app.run("syncPortal('schedule')");
   await requestedGrades;
   assert.equal(requests.length, 1);
@@ -93,4 +93,43 @@ test('this term is saved and displayed while the historical grade query is still
   await sync;
   assert.equal(new Set(requests).size, requests.length);
   assert.equal(app.run('syncError'), '');
+});
+
+test('a refresh that loses its view cannot overwrite the current account’s cached school term',async()=>{
+  let finish;
+  const lesson={kcmc:'原课程'};
+  const app=student(async(op,args)=>{
+    assert.equal(op,'lessons');
+    assert.deepEqual([args.year,args.part,args.live],[2026,3,true]);
+    return new Promise(resolve=>{finish=resolve;});
+  });
+  app.run("save('terms',{'2026-3':{lessons:[{kcmc:'原课程'}]}}); let visible=true");
+  const pending=app.run("readSchoolTerms(['2026-3'],()=>visible)");
+  app.run('visible=false');
+  finish({lessons:[]});await pending;
+  assert.deepEqual(app.read('terms')['2026-3'].lessons,[lesson]);
+});
+
+test('refresh reports content changes, retains failed sources, and ignores completed reads after navigation',async()=>{
+  const app=student(async()=>null);
+  app.run(`const notices=[];toast=msg=>notices.push(msg);
+    const control={disabled:false,isConnected:true,setAttribute(){},removeAttribute(){}};
+    let changed=false,fail=false,finish;
+    pageReaders=[async()=>changed,async()=>{if(fail)throw Error('教务超时');return false;}];
+  `);
+  await app.run('refreshPage(control)');
+  assert.equal(app.run('notices.at(-1)'),'已经是最新版');
+  app.run('changed=true');
+  await app.run('refreshPage(control)');
+  assert.equal(app.run('notices.at(-1)'),'更新完成');
+  app.run('fail=true');
+  await app.run('refreshPage(control)');
+  assert.match(app.run('notices.at(-1)'),/部分内容已更新.*教务超时/);
+  app.run("pageReaders=[async store=>{store.set('outdated',Promise.resolve(1));return new Promise(resolve=>{finish=resolve;});}]");
+  const pending=app.run('refreshPage(control)');
+  assert.equal(app.run('control.disabled'),true);
+  app.run('version++;finish(true)');
+  await pending;
+  assert.equal(app.run("cache.has('outdated')"),false);
+  assert.equal(app.run('notices.length'),3);
 });
