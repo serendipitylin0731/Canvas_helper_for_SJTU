@@ -1,6 +1,8 @@
 (() => {
   const here = location.origin;
-  if (!['http://127.0.0.1:8765','http://localhost:8765'].includes(here) || window !== window.top ||
+  const origins = ['http://127.0.0.1:8765', 'http://localhost:8765',
+    'http://127.0.0.1:13333', 'http://localhost:13333'];
+  if (!origins.includes(here) || window !== window.top ||
       !['/','/index.html'].includes(location.pathname)) return;
   const channel = 'sjtu-canvas-helper-teaching-v1';
   const operations = new Set(['probe','probeSSO','canvasBegin','canvasPoll','canvasRead','canvasDisconnect','begin','poll','scope','academicSession','resumeAcademic','lessons','scores','disconnect']);

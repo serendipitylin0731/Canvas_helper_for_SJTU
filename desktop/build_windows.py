@@ -24,7 +24,7 @@ def main():
             "--icon",
             str(root / "desktop/mark.ico"),
             "--name",
-            "Canvas-Helper-1.4.0-Windows-x64",
+            "Canvas-Helper-1.4.1-Windows-x64",
             "--distpath",
             str(root / "release"),
             "--specpath",
@@ -41,10 +41,10 @@ def main():
                 f.is_file()
                 and f.suffix in (".css", ".js", ".html", ".svg")
                 or f.is_dir()
-                and f.name == "vendor"
+                and f.name in ("vendor", "portal-extension")
             ):
                 args.extend(
-                    ("--add-data", str(f) + ";web" + ("/vendor" if f.is_dir() else ""))
+                    ("--add-data", str(f) + ";web" + ("/" + f.name if f.is_dir() else ""))
                 )
         subprocess.run([*args, str(root / "desktop/main.py")], cwd=root, check=True)
 

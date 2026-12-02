@@ -61,10 +61,12 @@ class Browser:
         self.now = 100.
 
     def create_window(self, title, url, **options):
-        if url != school.CANVAS + "/":
-            raise AssertionError("Browser did not start at Canvas")
+        if url != (school.CANVAS + "/" if options["hidden"] else sso.CANVAS_ENTRY):
+            raise AssertionError("Unexpected initial school login URL")
         w = Window(self, options['hidden'])
         self.windows.append(w)
+        if not w.hidden:
+            w.load_url(url)
         return w
 
     def event(self):

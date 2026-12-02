@@ -4,7 +4,7 @@ from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 
 
 def package():
@@ -16,6 +16,8 @@ def package():
         release / f"Canvas-Helper-{VERSION}-Web.zip", "w", ZIP_DEFLATED
     ) as archive:
         files = [ROOT / "README.md"]
+        for module in ("__init__.py", "sso.py", "academic.py", "web_host.py"):
+            files.append(ROOT / "desktop" / module)
         files.extend(
             p
             for p in web.iterdir()
@@ -34,6 +36,9 @@ def package():
             )
         for path in sorted(files):
             archive.write(path, path.relative_to(ROOT))
+        host = release / f"Canvas-Helper-{VERSION}-Windows-x64.exe"
+        if host.is_file():
+            archive.write(host, host.name)
     if extension.is_dir():
         with ZipFile(
             release / f"Canvas-Helper-{VERSION}-Portal-Extension.zip", "w", ZIP_DEFLATED

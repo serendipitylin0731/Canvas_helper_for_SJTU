@@ -3,6 +3,7 @@
 import argparse
 import contextlib
 import hmac
+import hashlib
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -10,6 +11,7 @@ import mimetypes
 import os
 from pathlib import Path
 import secrets
+import sys
 import threading
 import time
 from urllib.parse import parse_qs, urlsplit
@@ -65,6 +67,7 @@ def pairing_code(directory):
 
 class Session:
     def __init__(self, app):
+        self.app = app
         self.school = school.SchoolSession()
         self.personal = None
         self.oauth_flow = None
@@ -88,6 +91,8 @@ class Session:
         self.oauth_expiry = 0
 
     def close(self):
+        if self.app.local_window:
+            self.app.local_window.forget(self)
         closer = getattr(self.school, "close", None)
         if closer:
             closer()
@@ -109,6 +114,7 @@ class App(ThreadingHTTPServer):
         self.desktop_store = desktop_store
         self.desktop_academic = None
         self.desktop_sso = None
+        self.local_window = None
         self.auto_sso = True
         self.oauth_flows = {}
         self.clear_browser_cookies = None
@@ -280,15 +286,19 @@ class Handler(BaseHTTPRequestHandler):
         )
         self.reply(200, page.encode(), "text/html; charset=utf-8")
 
-    def sso_state(self, session):
+    def sso_state(self, session, state=None):
         app = self.server
-        return {
-            **session.school.state(),
+        result = {
+            **(session.school.state() if state is None else state),
             "supportsSSO": True,
             "platform": "desktop" if app.desktop_store else "web",
             "autoSSO": app.auto_sso,
             "oauthAvailable": app.oauth.configured,
+            "localWindowSSO": app.local_window is not None,
         }
+        if app.local_window and app.local_window.owns(session) and session.school.canvas_cookie:
+            result["authMode"] = "localWindow"
+        return result
 
     def sso(self, session, interactive):
         app = self.server
@@ -303,6 +313,12 @@ class Handler(BaseHTTPRequestHandler):
             if interactive:
                 raise ServiceError(401, "未完成学校登录，可再次使用 jAccount 登录。")
             return self.sso_state(session)
+        if app.local_window and (interactive or not session.school.token):
+            if app.local_window.link(session, interactive):
+                return self.sso_state(session)
+            if interactive:
+                raise ServiceError(401, "学校登录窗口已关闭或认证未完成，请重新登录。")
+            return self.sso_state(session, {**session.school.state(), "connected": False})
         if interactive:
             with app.session_lock:
                 self.flow_cookie, address = app.oauth.start(
@@ -447,6 +463,8 @@ class Handler(BaseHTTPRequestHandler):
                 if op == "webSSOBind":
                     with session.lock:
                         previous = session.school.user or session.school.web_identity
+                        if app.local_window:
+                            app.local_window.forget(session)
                         result = browser_school.handle(self, session.school, op, args)
                         if previous and previous != result["user"]:
                             session.personal = None
@@ -477,22 +495,29 @@ class Handler(BaseHTTPRequestHandler):
                     "managed": bool(app.ai.key and not session.personal),
                     "desktop": bool(app.desktop_store),
                 }
-            elif app.desktop_academic and op in (
+            elif op in (
                 "academicLogin",
                 "academicSession",
                 "resumeAcademic",
                 "scores",
                 "lessons",
-            ):
-                result = app.desktop_academic.handle(op, args)
+            ) and (app.desktop_academic or app.local_window):
+                if app.desktop_academic:
+                    result = app.desktop_academic.handle(op, args)
+                else:
+                    result = app.local_window.academic(session, op, args)
             elif op == "aiChat":
                 result = (session.personal or app.ai).answer(args)
             else:
                 if op in ("login", "logout", "resumeLogin"):
                     with session.lock:
                         previous = session.school.user or session.school.web_identity
+                        if op == "logout" and app.local_window:
+                            app.local_window.forget(session)
                         result = school.handle(self, session.school, op, args)
                         if op == "login":
+                            if app.local_window:
+                                app.local_window.forget(session)
                             if previous and previous != session.school.user:
                                 session.personal = None
                             session.clear_oauth()
@@ -523,13 +548,7 @@ class Handler(BaseHTTPRequestHandler):
                 and "connected" in result
                 and "hasSaved" in result
             ):
-                result = {
-                    **result,
-                    "supportsSSO": True,
-                    "platform": "desktop" if app.desktop_store else "web",
-                    "autoSSO": app.auto_sso,
-                    "oauthAvailable": app.oauth.configured,
-                }
+                result = self.sso_state(session, result)
             self.reply_json(200, result)
             return
         if path == "/api/ai/chat" and self.command == "POST":
@@ -564,18 +583,20 @@ class Handler(BaseHTTPRequestHandler):
     do_HEAD = do_GET
 
 
-def main():
+def main(argv=None, *, native=False):
+    from . import native_launcher
+
     parser = argparse.ArgumentParser(description="Canvas Helper 网页及课程 AI 服务")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--env-file", type=Path, default=Path(".env"))
-    parser.add_argument("--data-dir", type=Path, default=data_directory())
+    parser.add_argument("--data-dir", type=Path)
     parser.add_argument(
         "--public-origin", default="", help="HTTPS 反向代理的外部源，启用浏览器配对"
     )
     parser.add_argument(
         "--show-pair-code", action="store_true", help="在自己的终端显示配对码并退出"
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.public_origin:
         p = urlsplit(args.public_origin)
         if (
@@ -589,22 +610,50 @@ def main():
         ):
             parser.error("--public-origin 需要 HTTPS 源")
     settings = config_values(args.env_file)
+    directory = args.data_dir or data_directory()
     if args.show_pair_code:
-        args.data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-        print(settings.get("CANVAS_HELPER_PAIR_TOKEN") or pairing_code(args.data_dir))
-        return
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        print(settings.get("CANVAS_HELPER_PAIR_TOKEN") or pairing_code(directory))
+        return 0
+    local_gui = not args.public_origin and not (
+        settings.get("CANVAS_CLIENT_ID") and settings.get("CANVAS_CLIENT_SECRET")
+    )
+    if local_gui and not native and not getattr(sys, "frozen", False):
+        binary = native_launcher.bundled_host(ROOT)
+        if binary:
+            directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+            if not settings.get("CANVAS_HELPER_PAIR_TOKEN"):
+                pairing_code(directory)
+            return native_launcher.launch_bundle(binary, args.port, args.env_file, directory)
+    if native and os.name == "nt" and str(directory).lower().startswith(
+        ("\\\\wsl.localhost\\", "\\\\wsl$\\")
+    ):
+        # Read the existing loopback pairing file. SQLite needs an NTFS data directory
+        # because the Windows WSL file share does not provide SQLite's byte-range locks.
+        if not settings.get("CANVAS_HELPER_PAIR_TOKEN"):
+            settings["CANVAS_HELPER_PAIR_TOKEN"] = (directory / "pairing").read_text().strip()
+        namespace = hashlib.sha256(str(directory).encode("utf-8")).hexdigest()[:24]
+        directory = data_directory() / "web-wsl" / namespace
     with App(
-        ("127.0.0.1", args.port), args.data_dir, settings, args.public_origin
+        ("127.0.0.1", args.port), directory, settings, args.public_origin
     ) as server:
-        print(
-            f"Canvas Helper · {args.public_origin or 'http://127.0.0.1:' + str(server.server_port)}",
-            flush=True,
-        )
+        if sys.stdout is not None:
+            print(
+                f"Canvas Helper · {args.public_origin or 'http://127.0.0.1:' + str(server.server_port)}",
+                flush=True,
+            )
+        if local_gui:
+            from desktop import web_host
+
+            if native or web_host.supported():
+                web_host.serve(server)
+                return 0
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             pass
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

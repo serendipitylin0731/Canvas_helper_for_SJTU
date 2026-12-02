@@ -16,6 +16,10 @@ from web.server import App, data_directory
 
 
 def run():
+    if sys.argv[1:2] == ["--serve-web"]:
+        from web.server import main
+
+        return main(sys.argv[2:], native=True)
     import webview
 
     parser = argparse.ArgumentParser()
@@ -97,7 +101,7 @@ if __name__ == "__main__":
     try:
         sys.exit(run())
     except Exception as exc:
-        if "--smoke-test" not in sys.argv:
+        if "--smoke-test" not in sys.argv and "--serve-web" not in sys.argv:
             message = (
                 "请先关闭已打开的 Canvas Helper。"
                 if isinstance(exc, OSError) and getattr(exc, "winerror", None) == 10048

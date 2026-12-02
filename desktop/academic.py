@@ -110,11 +110,12 @@ def grades(cookie):
 
 
 class Academic:
-    def __init__(self, store):
+    def __init__(self, store, *, cancelled=None):
         self.store = store
         self.lock = threading.Lock()
         self.epoch = 0
         self.expected_students = set()
+        self.cancelled = cancelled
 
     def clear(self):
         with self.lock:
@@ -127,6 +128,8 @@ class Academic:
 
         with self.lock:
             generation = self.epoch
+            if self.cancelled is not None and self.cancelled.is_set():
+                return False
         closed = threading.Event()
         window = webview.create_window(
             "交大教学信息服务网 · 完成登录后自动返回",
@@ -141,6 +144,9 @@ class Academic:
             for _ in range(300):
                 if closed.wait(1):
                     return False
+                with self.lock:
+                    if generation != self.epoch:
+                        return False
                 location = urlsplit(window.get_current_url() or "")
                 if location.scheme != "https" or location.netloc != "i.sjtu.edu.cn":
                     continue

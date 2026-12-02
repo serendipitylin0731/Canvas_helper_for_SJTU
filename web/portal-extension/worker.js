@@ -1,7 +1,8 @@
 'use strict';
 if(typeof importScripts==='function')importScripts('canvas-worker.js');
 const SCHOOL = 'https://i.sjtu.edu.cn';
-const LOCAL = new Set(['http://127.0.0.1:8765','http://localhost:8765']);
+const LOCAL = new Set(['http://127.0.0.1:8765', 'http://localhost:8765',
+  'http://127.0.0.1:13333', 'http://localhost:13333']);
 const store = chrome.storage.session;
 const prefix = 'portal:';
 const key = tab => prefix + tab;

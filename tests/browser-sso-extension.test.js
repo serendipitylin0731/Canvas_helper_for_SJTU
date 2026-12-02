@@ -22,6 +22,42 @@ function worker(){
   const post=(tab,url,side,op,args)=>new Promise((resolve,reject)=>receive({side,op,...args},{id:'fixture',frameId:0,tab:{id:tab},url},r=>r.error?reject(Error(r.error)):resolve(r.value)));
   return {tabs,session,local,post,helper:(op,owner='',args={},tab=1)=>post(tab,helper,'helper',op,{owner,args}),setUser:id=>officialUser=id};
 }
+test('only approved loopback origins can use the page connector and school extension', async () => {
+  const allowed = [8765, 13333].flatMap(port =>
+    ['localhost', '127.0.0.1'].map(host => 'http://' + host + ':' + port));
+  const rejected = ['http://localhost:13334', 'http://127.0.0.1:8766', 'http://example.org:13333'];
+  const manifest = JSON.parse(fs.readFileSync(path.join(ext, 'manifest.json'), 'utf8'));
+  const helperScript = manifest.content_scripts.find(script => script.js.includes('helper.js'));
+  assert.deepEqual([...helperScript.include_globs].sort(), allowed.map(origin => origin + '/*').sort());
+
+  const w = worker();
+  for (const origin of [...allowed, ...rejected]) {
+    const listeners = [];
+    const window = {
+      addEventListener(event, listener) { if (event === 'message') listeners.push(listener); },
+      postMessage(data, target) {
+        assert.equal(target, origin);
+        for (const listener of listeners) listener({source: window, origin, data});
+      },
+    };
+    window.top = window;
+    const env = {window, location: new URL(origin), crypto: webcrypto, chrome: {runtime: {id: 'fixture'}},
+      setTimeout, clearTimeout};
+    vm.runInNewContext(fs.readFileSync(path.join(ext, 'helper.js'), 'utf8'), env);
+    assert.equal(listeners.length, allowed.includes(origin) ? 1 : 0, origin);
+    vm.runInNewContext(fs.readFileSync(path.join(ext, '../portal-connector.js'), 'utf8'), env);
+    assert.equal(await window.SchoolConnector.supportsSSO(), allowed.includes(origin), origin);
+    const canvasProbe = () => w.post(1, origin + '/', 'helper', 'canvasBegin', {owner: '', args: {interactive: false}});
+    const teachingProbe = () => w.post(1, origin + '/', 'helper', 'academicSession', {owner: '371'});
+    if (allowed.includes(origin)) {
+      assert.equal(await canvasProbe(), null, origin);
+      assert.equal(await teachingProbe(), false, origin);
+    } else {
+      await assert.rejects(canvasProbe);
+      await assert.rejects(teachingProbe);
+    }
+  }
+});
 test('local helper reuses approved Canvas identity and pairs the matching student on the teaching portal',async()=>{
   const w=worker(),fp='b'.repeat(64);
   assert.equal(await w.helper('canvasBegin','',{interactive:false}),null);

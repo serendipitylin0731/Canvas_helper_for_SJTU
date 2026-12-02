@@ -83,16 +83,18 @@ class Login:
         with self.guard:
             self.serial += 1
 
-    def link(self, session, interactive):
+    def link(self, session, interactive, *, cancelled=None):
         import webview
 
         with self.guard:
+            if cancelled is not None and cancelled.is_set():
+                return False
             self.serial += 1
             serial = self.serial
         # A normal Canvas session can be reused even while the IdP is offline.
         window = webview.create_window(
             "交大统一身份认证 · Canvas 与教务",
-            school.CANVAS + "/",
+            CANVAS_ENTRY if interactive else school.CANVAS + "/",
             width=900,
             height=740,
             hidden=not interactive,
@@ -102,7 +104,7 @@ class Login:
         started = time.monotonic()
         deadline = started + (300 if interactive else 12)
         target = "oc.sjtu.edu.cn"
-        sent_to_idp = False
+        sent_to_idp = interactive
         previous = None
         last_try = 0
         profile = None

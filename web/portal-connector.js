@@ -1,6 +1,7 @@
 /* Page side of the optional local-only Chromium extension. */
 (() => {
-  const LOCAL = new Set(['http://127.0.0.1:8765', 'http://localhost:8765']);
+  const LOCAL = new Set(['http://127.0.0.1:8765', 'http://localhost:8765',
+    'http://127.0.0.1:13333', 'http://localhost:13333']);
   const pending = new Map();
   const channel = 'sjtu-canvas-helper-teaching-v1';
   const here = location.origin;
@@ -92,7 +93,7 @@
       await new Promise(resolve=>setTimeout(resolve,400));
     }
   }
-  window.SchoolConnector = {available, invoke, cache, supportsSSO,connectCanvas,academicAfterSSO,
+  window.SchoolConnector = {localOrigin:LOCAL.has(here), available, invoke, cache, supportsSSO,connectCanvas,academicAfterSSO,
     canvas:(kind,args,owner)=>send('canvasRead',owner,{kind,value:args},120000),
     disconnect(owner) {
     scope(owner, null);

@@ -1,7 +1,17 @@
 'use strict';
 (() => {
   const local = localStorage;
-  let browserOwner='', submitting=false, oauthAvailable=false;
+  const popupKey = 'canvas-helper:oauth-window';
+  const completionKey = 'canvas-helper:oauth-complete';
+  // An OAuth popup comes back to this origin after the server verifies its callback.
+  const returnedPopup = sessionStorage.getItem(popupKey);
+  if (returnedPopup) {
+    sessionStorage.removeItem(popupKey);
+    local.setItem(completionKey, returnedPopup);
+    local.removeItem(completionKey);
+    window.close();
+  }
+  let browserOwner='', submitting=false, oauthAvailable=false, localWindowSSO=false, authMode='';
   const isDesktop=!!document.querySelector('meta[name=canvas-desktop]');
   let account = '', connected = false, reminding = false, scanTimer, scanning=false;
   const pref = (user, k) => 'canvas-web:'+user+':'+k;
@@ -20,8 +30,10 @@
     return response(await fetch('/api/device/'+op,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(args),credentials:'same-origin',cache:'no-store'}));
   }
   function state(s) {
-    oauthAvailable=!!s.oauthAvailable;
+    if ('oauthAvailable' in s) oauthAvailable=!!s.oauthAvailable;
+    if ('localWindowSSO' in s) localWindowSSO=!!s.localWindowSSO;
     if(browserOwner)s={...s,user:browserOwner,connected:true,authMode:'browser'};
+    authMode=s.authMode ?? (s.connected && account===s.user ? authMode : '');
     account=s.user||'';connected=!!s.connected;
     reminding=local.getItem(pref(account,'remind'))==='1'&&'Notification' in window&&Notification.permission==='granted';
     return {...s,supportsSSO:true,platform:isDesktop?'desktop':'web',theme,dark:dark(),notifications:'Notification' in window&&Notification.permission==='granted',remind:reminding};
@@ -128,40 +140,92 @@
       d.append(title,steps,input,msg,cancel);document.body.append(d);d.showModal();
     });
   }
-  async function explainConnector(){
-    const d=el('dialog');d.className='academic-import';d.setAttribute('aria-label','连接浏览器中的交大账号');
-    const heading=el('h2','连接浏览器中的交大账号'),steps=el('ol');
-    const download=el('a','下载配套扩展');download.href='/api/web-extension.zip';download.download='Canvas-Helper-浏览器扩展.zip';
-    const first=el('li');first.append(download,'，解压到本机。');
-    steps.append(first,el('li','在 Chrome 或 Edge 的扩展管理页启用开发者模式，选择「加载已解压的扩展程序」，选中刚才解压的目录。'),el('li','用同一浏览器重新打开本机 8765 端口的 Canvas Helper，再选择交大统一登录。'));
-    const refresh=el('button','刷新并检测');refresh.className='btn primary';refresh.onclick=()=>location.reload();
-    const close=el('button','关闭');close.className='btn';close.onclick=()=>d.close();
-    const footer=el('footer');footer.append(close,refresh);d.append(heading,steps,footer);document.body.append(d);d.showModal();
-    await new Promise(resolve=>d.addEventListener('close',resolve,{once:true}));d.remove();
-  }
   function helperSSO(op,args={},owner=browserOwner){return rpc('webSSO'+op,{...args,user:owner});}
+
+  function oauthWindow() {
+    const popup=window.open('about:blank','_blank','popup,width=820,height=720');
+    if (!popup) return null;
+    try {
+      popup.opener=null;
+      const id=crypto.randomUUID();
+      popup.sessionStorage.setItem(popupKey,id);
+      popup.document.title='正在打开交大统一身份认证';
+      popup.document.body.textContent='正在连接学校认证服务…';
+      return {popup,id};
+    } catch (_) {
+      popup.close();
+      return null;
+    }
+  }
+
+  function waitForOAuth({popup,id},authUrl) {
+    return new Promise((resolve,reject)=>{
+      let timeout,watch,closedTimer;
+      function finish(error) {
+        window.removeEventListener('storage',completed);
+        clearInterval(watch);clearTimeout(timeout);clearTimeout(closedTimer);
+        popup.close();
+        if (error) reject(error); else resolve();
+      }
+      function completed(event) {
+        if (event.key===completionKey && event.newValue===id && event.storageArea===local) finish();
+      }
+      window.addEventListener('storage',completed);
+      timeout=setTimeout(()=>finish(Error('学校授权已超时，请重新登录。')),300000);
+      watch=setInterval(()=>{
+        // Give the callback's storage event time to arrive when the window closes itself.
+        if (popup.closed && !closedTimer) closedTimer=setTimeout(()=>finish(),400);
+      },400);
+      try {popup.location.replace(authUrl);} catch (error) {finish(error);}
+    });
+  }
+
+  async function serverSSO(interactive,canOpenPopup) {
+    const dialog=interactive && oauthAvailable && canOpenPopup ? oauthWindow() : null;
+    try {
+      const result=await rpc(interactive?'loginSSO':'resumeSSO');
+      if (!result?.authUrl) return state(result);
+      const u=new URL(result.authUrl);
+      if(u.origin!=='https://oc.sjtu.edu.cn'||u.pathname!=='/login/oauth2/auth')throw Error('学校授权地址无效');
+      if (!dialog) {
+        location.assign(u.href);
+        // This page will navigate through the callback. Keep the sign-in UI in progress.
+        return new Promise(()=>{});
+      }
+      if (dialog.popup.closed) return state({...await rpc('state'),connected:false});
+      await waitForOAuth(dialog,u.href);
+      return state(await rpc('resumeSSO'));
+    } finally {
+      if (dialog && !dialog.popup.closed) dialog.popup.close();
+    }
+  }
+
   async function connectSSO(interactive){
-    if(!isDesktop&&await window.SchoolConnector?.supportsSSO()){
-      const user=await window.SchoolConnector.connectCanvas(interactive);
+    // The original tab consumes any authorization error and verifies the account.
+    if (returnedPopup && !interactive) return state(await rpc('state'));
+    const connector=window.SchoolConnector;
+    // On hosted sites reserve a popup before any network request or extension probe.
+    if (!isDesktop && !connector?.localOrigin && oauthAvailable) {
+      const result=await serverSSO(interactive,true);startScan();return result;
+    }
+    if(!isDesktop && connector?.localOrigin && await connector.supportsSSO()){
+      const user=await connector.connectCanvas(interactive);
       if(!user){
         browserOwner='';
-        if(!interactive){const prior=await rpc('state');if(prior.hasSaved||prior.connected){const restored=state(await rpc('resumeSSO'));startScan();return restored;}}
+        if(!interactive){
+          const prior=await rpc('state');
+          if(prior.hasSaved||prior.connected||localWindowSSO){
+            const restored=state(await rpc('resumeSSO'));startScan();return restored;
+          }
+        }
         return state({...await rpc('state'),connected:false});
       }
       const bound=await helperSSO('Bind',{},user);browserOwner=user;
       const result=state(bound);startScan();return result;
     }
-    if(!isDesktop&&!oauthAvailable&&interactive&&['http://127.0.0.1:8765','http://localhost:8765'].includes(location.origin)){
-      await explainConnector();return state({...await rpc('state'),connected:false});
-    }
-    const result=await rpc(interactive?'loginSSO':'resumeSSO');
-    if(result?.authUrl){
-      const u=new URL(result.authUrl);
-      if(u.origin!=='https://oc.sjtu.edu.cn'||u.pathname!=='/login/oauth2/auth')throw Error('学校授权地址无效');
-      location.assign(u.href);
-      return state({...result,connected:false});
-    }
-    const next=state(result);startScan();return next;
+    // The local service opens its own school sign-in window, just as the desktop app does.
+    const result=await serverSSO(interactive,!isDesktop&&!localWindowSSO);
+    startScan();return result;
   }
   async function schoolOperation(op,args){
     if(!browserOwner)return rpc(op,args);
@@ -207,10 +271,10 @@
     }
     if(op==='logout'){
       const user=account;if(submitting)throw Error('作业正在提交');await rpc(op,args);browserOwner='';await window.SchoolConnector?.disconnect(user).catch(()=>{});for(const k of ['academic','remind','notified'])local.removeItem(pref(user,k));
-      connected=false;reminding=false;account='';clearTimeout(scanTimer);return true;
+      connected=false;reminding=false;account='';authMode='';clearTimeout(scanTimer);return true;
     }
     if(['academicLogin','academicSession','resumeAcademic','scores','lessons'].includes(op)){
-      if(isDesktop)return rpc(op,args);
+      if(isDesktop || authMode==='localWindow')return rpc(op,args);
       if(await window.SchoolConnector?.available()){
         if(op==='resumeAcademic'&&browserOwner)await window.SchoolConnector.academicAfterSSO(account);
         return window.SchoolConnector.invoke(op,args,account);
@@ -246,5 +310,8 @@
     }
     return schoolOperation(op,args);
   }
-  window.Device={invoke(id,op,raw){Promise.resolve().then(()=>operation(op,JSON.parse(raw))).then(value=>window.reply(id,value,null),e=>window.reply(id,null,e.message||'操作失败'));}};
+  window.Device={async invoke(id,op,raw){
+    try {window.reply(id,await operation(op,JSON.parse(raw)),null);}
+    catch (error) {window.reply(id,null,error.message||'操作失败');}
+  }};
 })();
