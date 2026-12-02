@@ -70,8 +70,32 @@
     }
     throw Error('关联教务账号已超时，请再次点击同步');
   }
-  window.SchoolConnector = {available, invoke, cache, disconnect(owner) {
+  async function supportsSSO(){
+    try{return await send('probeSSO','',{},500)===true;}catch(_){return false;}
+  }
+  async function connectCanvas(interactive){
+    const ticket=await send('canvasBegin','',{interactive});
+    if(!ticket)return null;
+    if(ticket.user)return ticket.user;
+    while(Date.now()<ticket.expires){
+      const state=await send('canvasPoll','',{flow:ticket.flow});
+      if(!state)return null;if(state.status==='linked')return state.user;
+      await new Promise(resolve=>setTimeout(resolve,350));
+    }
+    await send('canvasPoll','',{flow:ticket.flow,cancel:true});
+    if(interactive)throw Error('等待学校登录超时，请重新连接');return null;
+  }
+  async function academicAfterSSO(owner){
+    // Let the immediately following silent academic read see its new official portal grant.
+    for(let i=0;i<16;i++){
+      if(await send('scope',owner))return;
+      await new Promise(resolve=>setTimeout(resolve,400));
+    }
+  }
+  window.SchoolConnector = {available, invoke, cache, supportsSSO,connectCanvas,academicAfterSSO,
+    canvas:(kind,args,owner)=>send('canvasRead',owner,{kind,value:args},120000),
+    disconnect(owner) {
     scope(owner, null);
-    return send('disconnect', owner, {}, 600).catch(() => {});
+    return Promise.allSettled([send('disconnect', owner, {}, 600),send('canvasDisconnect',owner,{},600)]);
   }};
 })();

@@ -29,6 +29,8 @@ public final class MainActivity extends Activity {
     private String pending="",notice="";
     private volatile boolean ready;
     private volatile boolean verified;
+    private CanvasSignIn signIn;
+    private volatile boolean signingOut;
     private boolean visible;
     private final Object accountLock=new Object();
     private final AtomicInteger academicEpoch=new AtomicInteger();
@@ -47,6 +49,7 @@ public final class MainActivity extends Activity {
     }
     private void initWeb(){
         verified=false;
+        if(signIn!=null){signIn.close();signIn=null;}
         web=new WebView(this);
         web.setBackgroundColor(Screen.bg(this));
         frame.addView(web);
@@ -125,10 +128,50 @@ public final class MainActivity extends Activity {
     private void reply(int call,Object value,Exception error){replyTo(web,call,value,error);}
     private JSONObject state() throws JSONException{
         var p=Vault.prefs(this);
-        return new JSONObject().put("connected",verified && p.contains("secret")).put("hasSaved",p.contains("secret"))
+        boolean saved=p.contains("secret") || "sso".equals(p.getString("canvasMode",""));
+        return new JSONObject().put("supportsSSO",true).put("platform","android").put("signedOut",p.getBoolean("signedOut",false))
+            .put("connected",verified && saved).put("hasSaved",saved)
             .put("user",p.getString("user",""))
             .put("theme",p.getString("theme","system")).put("dark",Screen.dark(this))
             .put("remind",p.getBoolean("remind",false)).put("notifications",getSystemService(NotificationManager.class).areNotificationsEnabled());
+    }
+    private void schoolSignIn(WebView owner, int call, boolean interactive) {
+        if(owner!=web || isDestroyed())return;
+        if(!interactive && Vault.prefs(this).getBoolean("signedOut",false)){
+            try{replyTo(owner,call,state(),null);}catch(Exception e){replyTo(owner,call,null,e);}return;
+        }
+        if(signIn!=null || signingOut){replyTo(owner,call,null,new IOException("学校登录正在进行，请稍候"));return;}
+        int epoch=academicEpoch.get();
+        signIn=new CanvasSignIn(this,frame,io,interactive,profile->{
+            signIn=null;
+            try {
+                if(owner!=web || isDestroyed() || signingOut || epoch!=academicEpoch.get()) {
+                    replyTo(owner,call,null,new IOException("账号已更改，请重试"));return;
+                }
+                synchronized(accountLock) {
+                    verified=false;
+                    if(profile!=null){
+                        String id=profile.getString("id");
+                        var prefs=Vault.prefs(this);
+                        String old=prefs.getString("user","");
+                        if(!old.isEmpty() && !old.equals(id))
+                            throw new IOException("学校当前登录的账号与本机不同，请先退出并清除原账号");
+                        String login=profile.optString("login_id","");
+                        String sis=profile.optString("sis_user_id","");
+                        String student=sis.matches("[0-9]{8,18}")?sis:login.matches("[0-9]{8,18}")?login:"";
+                        boolean fresh=!"sso".equals(prefs.getString("canvasMode","")) || prefs.getBoolean("academicNeedsSSO",false);
+                        if(!prefs.edit().putBoolean("academicNeedsSSO",fresh).putString("user",id).putString("canvasMode","sso")
+                            .putString("canvasStudent",student.isEmpty()?prefs.getString("canvasStudent",""):student).remove("secret").remove("iv")
+                            .remove("academicNeedsLink").remove("signedOut").commit()) throw new IOException("未能保存登录状态");
+                        verified=true;
+                        CookieManager.getInstance().flush();
+                        ReminderJob.schedule(this);
+                    }
+                }
+                replyTo(owner,call,state(),null);
+            } catch(Exception failure){replyTo(owner,call,null,failure);}
+        });
+        signIn.start();
     }
     private void showReader(String mode,String name,String address,JSONObject a)throws Exception{
         if(!"https".equals(new URL(address).getProtocol()))throw new IOException("仅支持 HTTPS 地址");
@@ -152,6 +195,8 @@ public final class MainActivity extends Activity {
                     case "aiConfig": result=AiClient.config(MainActivity.this);break;
                     case "aiConfigure": result=AiClient.configure(MainActivity.this,a);break;
                     case "aiChat": result=AiClient.chat(MainActivity.this,a);break;
+                    case "resumeSSO":
+                    case "loginSSO": runOnUiThread(()->schoolSignIn(owner,call,"loginSSO".equals(op)));return;
                     case "ready":runOnUiThread(()->{if(owner==web){ready=true;signal();pageVisibility();}});result=true;break;
                     case "resumeLogin":
                     case "login":{
@@ -179,16 +224,20 @@ public final class MainActivity extends Activity {
                     }
                     case "logout":{
                         if(submitting.get())throw new IOException("文件正在提交，请稍候");
-                        synchronized(accountLock){academicEpoch.incrementAndGet();verified=false;Vault.prefs(MainActivity.this).edit().clear().commit();}
+                        synchronized(accountLock){
+                            signingOut=true;academicEpoch.incrementAndGet();verified=false;Canvas.forgetSession();
+                            Vault.prefs(MainActivity.this).edit().clear().putBoolean("signedOut",true).commit();
+                        }
                         picked.clear();recordings.clear();
                         getSharedPreferences("notified",MODE_PRIVATE).edit().clear().apply();
                         getSystemService(NotificationManager.class).cancelAll();ReminderJob.schedule(MainActivity.this);
                         File[] previews=getCacheDir().listFiles((dir,name)->name.startsWith("preview-") && name.endsWith(".tmp"));
                         if(previews!=null)for(File file:previews)file.delete();
                         runOnUiThread(()->{
+                            if(signIn!=null){signIn.close();signIn=null;}
                             web.clearCache(true);
                             WebStorage.getInstance().deleteAllData();
-                            CookieManager.getInstance().removeAllCookies(ok->{CookieManager.getInstance().flush();reply(call,true,null);});
+                            CookieManager.getInstance().removeAllCookies(ok->{CookieManager.getInstance().flush();signingOut=false;reply(call,true,null);});
                         });
                         return;
                     }
@@ -196,7 +245,7 @@ public final class MainActivity extends Activity {
                         String path=a.getString("path");
                         if(!path.matches("(courses|users/self/(todo|enrollments)|calendar_events|files)([/?].*)?") || path.contains("..") || path.contains("#"))
                             throw new IOException("无效资源");
-                        Canvas api=new Canvas(Vault.token(MainActivity.this));
+                        Canvas api=Canvas.account(MainActivity.this);
                         result=a.optBoolean("list")?api.list(path):api.object(path);break;
                     }
                     case "theme":{
@@ -212,7 +261,7 @@ public final class MainActivity extends Activity {
                         setRemind(on);result=state();break;
                     }
                     case "file":{
-                        Canvas api=new Canvas(Vault.token(MainActivity.this));
+                        Canvas api=Canvas.account(MainActivity.this);
                         JSONObject f=api.object("files/"+id(a,"id"));
                         if(f.optBoolean("locked_for_user"))throw new IOException("此文件当前已锁定");
                         a.put("mime",f.optString("content-type","application/octet-stream"));
@@ -221,7 +270,7 @@ public final class MainActivity extends Activity {
                     case "web":showReader("web",a.optString("name","Canvas"),a.getString("url"),a);result=true;break;
                     case "recordings":{
                         long c=id(a,"course");
-                        Recordings session=new Recordings(new Canvas(Vault.token(MainActivity.this)),c,id(a,"tool"));
+                        Recordings session=new Recordings(Canvas.account(MainActivity.this),c,id(a,"tool"));
                         result=session.list();
                         recordings.put(c,session);
                         break;
@@ -230,7 +279,7 @@ public final class MainActivity extends Activity {
                         long c=id(a,"course");
                         Recordings session=recordings.get(c);
                         if(session==null || !session.fresh()){
-                            session=new Recordings(new Canvas(Vault.token(MainActivity.this)),c,id(a,"tool"));
+                            session=new Recordings(Canvas.account(MainActivity.this),c,id(a,"tool"));
                             session.list();
                             recordings.put(c,session);
                         }
@@ -263,16 +312,35 @@ public final class MainActivity extends Activity {
                             java.util.function.BooleanSupplier current=()->owner==web && !isDestroyed() && academicCall==-1
                                 && attempt==academicEpoch.get() && scope.equals(prefs.getString("user",""));
                             try{
-                                JSONObject data=Academic.resume(WebSettings.getDefaultUserAgent(MainActivity.this),current);
-                                if(current.getAsBoolean())result=data;
+                                JSONObject data=Academic.resume(WebSettings.getDefaultUserAgent(MainActivity.this),current,
+                                    prefs.getBoolean("academicNeedsSSO",false),prefs.getString("canvasStudent",""));
+                                synchronized(accountLock){
+                                    if(data!=null && current.getAsBoolean()){
+                                        String matched=data.optString("_schoolStudent","");
+                                        data.remove("_schoolStudent");
+                                        var update=prefs.edit().remove("academicNeedsSSO");
+                                        if("sso".equals(prefs.getString("canvasMode","")) && !matched.isEmpty())
+                                            update.putString("canvasStudent",matched);
+                                        update.apply();result=data;
+                                    }
+                                }
                             }catch(Exception unavailable){ /* Keep the main page usable when school SSO needs interaction. */ }
                         }
                         break;
                     }
-                    case "academicSession":result=!Vault.prefs(MainActivity.this).getBoolean("academicNeedsLink",false)
-                            && Academic.hasSession(a.optString("kind","schedule"));break;
-                    case "scores":result=Academic.grades();break;
-                    case "lessons":result=Academic.lessons(a.getInt("year"),a.getInt("part"));break;
+                    case "academicSession":{
+                        var p=Vault.prefs(MainActivity.this);
+                        result=!p.getBoolean("academicNeedsLink",false) && !p.getBoolean("academicNeedsSSO",false)
+                            && Academic.hasSession(a.optString("kind","schedule"),p.getString("canvasStudent",""));break;
+                    }
+                    case "scores":
+                    case "lessons":{
+                        var p=Vault.prefs(MainActivity.this);
+                        if (p.getBoolean("academicNeedsLink",false) || p.getBoolean("academicNeedsSSO",false))
+                            throw new IOException("请先连接当前账号的教务会话");
+                        String student=p.getString("canvasStudent","");
+                        result=op.equals("scores")?Academic.grades(student):Academic.lessons(a.getInt("year"),a.getInt("part"),student);break;
+                    }
                     case "files":result=files();break;
                     case "removeFile":picked.remove(Uri.parse(a.getString("key")));result=files();break;
                     case "pick":{
@@ -286,7 +354,7 @@ public final class MainActivity extends Activity {
                             List<Canvas.Pick> items;
                             synchronized(picked){items=new ArrayList<>(picked.values());}
                             if(items.isEmpty())throw new IOException("请先选择文件");
-                            result=new Canvas(Vault.token(MainActivity.this)).submit(id(a,"course"),id(a,"assignment"),items,getContentResolver());
+                            result=Canvas.account(MainActivity.this).submit(id(a,"course"),id(a,"assignment"),items,getContentResolver());
                             for(Canvas.Pick p:items)picked.remove(p.uri);
                         }finally{submitting.set(false);}break;
                     }
@@ -310,7 +378,7 @@ public final class MainActivity extends Activity {
             int call=academicCall;academicCall=-1;
             var prefs=Vault.prefs(this);
             boolean ok=result==RESULT_OK && manualAcademicOwner.equals(prefs.getString("user",""));
-            if(ok && call!=-1)prefs.edit().remove("academicNeedsLink").apply();
+            if(ok && call!=-1)prefs.edit().remove("academicNeedsLink").remove("academicNeedsSSO").apply();
             if(call!=-1)reply(call,ok,null);
         }
     }
@@ -326,6 +394,6 @@ public final class MainActivity extends Activity {
     private void pageVisibility(){if(ready && web!=null)web.evaluateJavascript("window.appVisibility && window.appVisibility("+visible+")",null);}
     @Override protected void onResume(){super.onResume();visible=true;pageVisibility();}
     @Override protected void onPause(){visible=false;pageVisibility();super.onPause();}
-    @Override public void onBackPressed(){if(web==null){finish();return;}web.evaluateJavascript("window.back && window.back()",r->{if(!"true".equals(r))finish();});}
-    @Override protected void onDestroy(){ready=false;if(web!=null){web.removeJavascriptInterface("Device");web.destroy();web=null;}io.shutdown();super.onDestroy();}
+    @Override public void onBackPressed(){if(signIn!=null && signIn.back())return;if(web==null){finish();return;}web.evaluateJavascript("window.back && window.back()",r->{if(!"true".equals(r))finish();});}
+    @Override protected void onDestroy(){ready=false;if(signIn!=null){signIn.close();signIn=null;}if(web!=null){web.removeJavascriptInterface("Device");web.destroy();web=null;}io.shutdown();super.onDestroy();}
 }

@@ -69,3 +69,10 @@ body{isolation:isolate}
 }
 .guest-card{padding:20px;margin:18px 0}
 .guest-card .text-btn{display:block;margin-top:6px}
+
+.sso-card { max-width: 480px; }
+.sso-card .btn.primary { min-height: 44px; }
+.sso-card .sso-feedback { margin: 0 0 12px; color: var(--secondary); font-size: 14px; }
+.sso-alternatives { margin-top: 16px; font-size: 14px; color: var(--secondary); }
+.sso-alternatives summary { cursor: pointer; }
+.sso-alternatives .text-btn { margin: 5px 0 0; }

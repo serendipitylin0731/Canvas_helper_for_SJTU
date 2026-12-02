@@ -26,7 +26,7 @@ final class Vault {
     }
 
     static void save(Context c, String token, String user) throws Exception {
-        SharedPreferences.Editor editor = prefs(c).edit().putString("user", user);
+        SharedPreferences.Editor editor = prefs(c).edit().putString("user", user).remove("canvasMode").remove("canvasStudent").remove("academicNeedsSSO").remove("signedOut");
         encrypt(editor, "iv", "secret", token);
         if (!editor.commit()) throw new java.io.IOException("设备存储空间不足");
     }

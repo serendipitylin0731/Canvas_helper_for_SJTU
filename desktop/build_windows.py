@@ -24,7 +24,7 @@ def main():
             "--icon",
             str(root / "desktop/mark.ico"),
             "--name",
-            "Canvas-Helper-1.3.0-Windows-x64",
+            "Canvas-Helper-1.4.0-Windows-x64",
             "--distpath",
             str(root / "release"),
             "--specpath",

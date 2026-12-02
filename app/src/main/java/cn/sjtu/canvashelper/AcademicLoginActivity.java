@@ -319,7 +319,7 @@ public final class AcademicLoginActivity extends Activity {
             boolean valid = false;
             String message = "尚未检测到教务登录，请完成学校认证。";
             try {
-                valid = Academic.hasSession(kind);
+                valid = Academic.hasSession(kind,Vault.prefs(this).getString("canvasStudent",""));
                 if (valid) CookieManager.getInstance().flush();
             } catch (Exception e) {
                 message = "教务查询暂时失败，请稍后再检查登录。";

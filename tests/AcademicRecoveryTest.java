@@ -81,6 +81,12 @@ public final class AcademicRecoveryTest {
         portalCookie.set("JSESSIONID=new-user");writes.clear();
         check(!restored.commit((url,cookie)->writes.add(cookie)) && writes.isEmpty(),"changed device session cannot be overwritten");
 
+        AcademicRecovery fresh=new AcademicRecovery(source,current::get,"mobile-test",true);
+        Reply freshEntry=new Reply(ENTRY,302,AUTH,"JSESSIONID=candidate; Path=/; HttpOnly");
+        check(run(fresh,freshEntry,new Reply(AUTH,302,CALLBACK),new Reply(CALLBACK,302,HOME,"JSESSIONID=linked; Path=/"),new Reply(HOME,200,null)),
+            "a newly linked Canvas identity obtains its own teaching portal session");
+        check(freshEntry.getRequestProperty("Cookie")==null && fresh.header(PORTAL+"/kbcx/query").equals("JSESSIONID=linked"),
+            "preexisting teaching portal account is not adopted");
         AcademicRecovery interactive=new AcademicRecovery(source,current::get,"mobile-test");
         check(!run(interactive,new Reply(ENTRY,302,AUTH,"JSESSIONID=anonymous; Path=/"),new Reply(AUTH,200,null)),
             "form or consent stops immediately without reading or submitting it");

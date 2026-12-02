@@ -12,9 +12,11 @@ from pathlib import Path
 import secrets
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from . import school
+from .oauth import CanvasOAuth
+from . import browser_school
 from .ai import Gateway, SCHOOL_API, ServiceError, config_values
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -65,6 +67,10 @@ class Session:
     def __init__(self, app):
         self.school = school.SchoolSession()
         self.personal = None
+        self.oauth_flow = None
+        self.refresh_token = ""
+        self.oauth_expiry = 0
+        self.sso_error = ""
         self.authorized = not app.public and app.desktop_store is None
         self.last_used = time.monotonic()
         self.lock = threading.RLock()
@@ -75,6 +81,11 @@ class Session:
         key = app.desktop_store.read("ai")
         if key:
             self.personal = Gateway({"API_key": key}, app.directory)
+
+    def clear_oauth(self):
+        self.refresh_token = ""
+        self.oauth_flow = None
+        self.oauth_expiry = 0
 
     def close(self):
         closer = getattr(self.school, "close", None)
@@ -97,9 +108,15 @@ class App(ThreadingHTTPServer):
         self.public = public.rstrip("/")
         self.desktop_store = desktop_store
         self.desktop_academic = None
+        self.desktop_sso = None
+        self.auto_sso = True
+        self.oauth_flows = {}
         self.clear_browser_cookies = None
         self.launch_code = secrets.token_urlsafe(32) if desktop_store else None
         super().__init__(address, Handler)
+        self.oauth = CanvasOAuth(
+            settings, self.public or f"http://127.0.0.1:{self.server_port}"
+        )
         self.cookie_name = "canvas_helper_" + str(self.server_port)
         self.origins = (
             {self.public}
@@ -151,11 +168,20 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         if getattr(self, "new_cookie", None):
             suffix = "; Secure" if self.server.public else ""
+            site = "Lax" if self.server.oauth.configured else "Strict"
             self.send_header(
                 "Set-Cookie",
-                f"{self.server.cookie_name}={self.new_cookie}; Path=/; HttpOnly; SameSite=Strict{suffix}",
+                f"{self.server.cookie_name}={self.new_cookie}; Path=/; HttpOnly; SameSite={site}{suffix}",
             )
             self.new_cookie = None
+        if hasattr(self, "flow_cookie"):
+            name = self.server.cookie_name + "_flow"
+            secure = "; Secure" if self.server.public else ""
+            age = 300 if self.flow_cookie else 0
+            self.send_header(
+                "Set-Cookie",
+                f"{name}={self.flow_cookie}; Max-Age={age}; Path=/auth/canvas/callback; HttpOnly; SameSite=Lax{secure}",
+            )
         super().end_headers()
 
     def reply(self, status, body, mime):
@@ -228,7 +254,7 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, target.read_bytes(), mime)
 
     def index(self, session):
-        if not session.authorized:
+        if not session.authorized and not self.server.oauth.configured:
             self.reply(200, PAIR_PAGE.encode(), "text/html; charset=utf-8")
             return
         page = (ASSETS / "index.html").read_text(encoding="utf-8")
@@ -253,6 +279,85 @@ class Handler(BaseHTTPRequestHandler):
             '<script defer src="/web/portal-connector.js"></script><script defer src="/web/bridge.js"></script><script defer src="/web/preview.js"></script><script defer src="model.js">',
         )
         self.reply(200, page.encode(), "text/html; charset=utf-8")
+
+    def sso_state(self, session):
+        app = self.server
+        return {
+            **session.school.state(),
+            "supportsSSO": True,
+            "platform": "desktop" if app.desktop_store else "web",
+            "autoSSO": app.auto_sso,
+            "oauthAvailable": app.oauth.configured,
+        }
+
+    def sso(self, session, interactive):
+        app = self.server
+        if app.desktop_store:
+            if not app.auto_sso and not interactive:
+                return self.sso_state(session)
+            if app.desktop_sso:
+                ok = app.desktop_sso.link(session, interactive)
+                if ok:
+                    return self.sso_state(session)
+            session.school.connected = False
+            if interactive:
+                raise ServiceError(401, "未完成学校登录，可再次使用 jAccount 登录。")
+            return self.sso_state(session)
+        if interactive:
+            with app.session_lock:
+                self.flow_cookie, address = app.oauth.start(
+                    session, app.public or "http://" + self.headers["Host"]
+                )
+                now = time.monotonic()
+                app.oauth_flows = {
+                    k: v
+                    for k, v in app.oauth_flows.items()
+                    if v[1] > now and v[0] != self.session_id
+                }
+                app.oauth_flows[self.flow_cookie] = (self.session_id, now + 300)
+            return {"authUrl": address}
+        if session.sso_error:
+            error, session.sso_error = session.sso_error, ""
+            raise ServiceError(401, error)
+        if session.school.token:
+            app.oauth.refresh(session)
+            profile = school.Canvas(session.school.token).get("users/self/profile")
+            if str(profile["id"]) == session.school.user:
+                session.school.connected = True
+        return self.sso_state(session)
+
+    def oauth_callback(self):
+        app = self.server
+        params = parse_qs(urlsplit(self.path).query)
+        nonce = params.get("state", [""])[0]
+        incoming = SimpleCookie()
+        incoming.load(self.headers.get("Cookie", ""))
+        expected = incoming.get(app.cookie_name + "_flow")
+        if not expected or not hmac.compare_digest(
+            expected.value.encode(), nonce.encode()
+        ):
+            raise ServiceError(403, "请在发起授权的同一浏览器中完成登录。")
+        with app.session_lock:
+            flow = app.oauth_flows.pop(nonce, None)
+            session = (
+                app.sessions.get(flow[0])
+                if flow and flow[1] > time.monotonic()
+                else None
+            )
+        if not session:
+            raise ServiceError(403, "登录请求已过期，请从首页重试。")
+        self.flow_cookie = ""
+        self.new_cookie = flow[0]
+        with session.lock:
+            try:
+                app.oauth.finish(session, nonce, params.get("code", [""])[0])
+                session.authorized = True
+                session.sso_error = ""
+            except (ServiceError, school.SchoolError) as error:
+                session.sso_error = str(error)
+        self.send_response(303)
+        self.send_header("Location", "/")
+        self.end_headers()
 
     def dispatch(self):
         app = self.server
@@ -280,6 +385,13 @@ class Handler(BaseHTTPRequestHandler):
                 or self.headers.get("Sec-Fetch-Site") == "cross-site"
             ):
                 raise ServiceError(403, "请从当前服务页面发起操作。")
+        if (
+            self.command == "GET"
+            and path == "/auth/canvas/callback"
+            and app.oauth.configured
+        ):
+            self.oauth_callback()
+            return
         session = self.get_session()
         if self.command in ("GET", "HEAD"):
             if path.startswith("/_desktop/") and app.desktop_store:
@@ -309,12 +421,39 @@ class Handler(BaseHTTPRequestHandler):
             session.authorized = True
             self.reply_json(200, True)
             return
-        if not session.authorized:
+        guest_op = (
+            path
+            in {
+                "/api/device/" + op
+                for op in ("state", "ready", "resumeSSO", "loginSSO")
+            }
+            and self.command == "POST"
+            and app.oauth.configured
+        )
+        if not session.authorized and not guest_op:
             raise ServiceError(401, "请先打开首页并连接此服务。")
+        if session.refresh_token and not path.endswith(
+            ("/logout", "/login", "/resumeSSO", "/loginSSO", "/webSSOBind")
+        ):
+            app.oauth.refresh(session)
         if path.startswith("/api/device/") and self.command == "POST":
             op = path.removeprefix("/api/device/")
             args = self.read_json()
-            if op == "aiConfig" or op == "aiConfigure":
+            if op in ("resumeSSO", "loginSSO"):
+                result = self.sso(session, op == "loginSSO")
+            elif op.startswith("webSSO"):
+                if app.desktop_store or app.public:
+                    raise ServiceError(403, "浏览器扩展仅连接本机服务。")
+                if op == "webSSOBind":
+                    with session.lock:
+                        previous = session.school.user or session.school.web_identity
+                        result = browser_school.handle(self, session.school, op, args)
+                        if previous and previous != result["user"]:
+                            session.personal = None
+                        session.clear_oauth()
+                else:
+                    result = browser_school.handle(self, session.school, op, args)
+            elif op == "aiConfig" or op == "aiConfigure":
                 if op == "aiConfigure":
                     url, token = args.get("url", ""), args.get("token", "")
                     if (
@@ -351,9 +490,19 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 if op in ("login", "logout", "resumeLogin"):
                     with session.lock:
+                        previous = session.school.user or session.school.web_identity
                         result = school.handle(self, session.school, op, args)
+                        if op == "login":
+                            if previous and previous != session.school.user:
+                                session.personal = None
+                            session.clear_oauth()
                         if op == "logout":
                             session.personal = None
+                            session.clear_oauth()
+                            if app.public and app.oauth.configured:
+                                session.authorized = False
+                            if app.desktop_sso:
+                                app.desktop_sso.clear()
                             if app.desktop_store:
                                 app.desktop_store.write("ai", "")
                         if app.desktop_store and op in ("login", "logout"):
@@ -361,6 +510,7 @@ class Handler(BaseHTTPRequestHandler):
                                 "canvas", session.school.token or ""
                             )
                             if op == "logout":
+                                app.desktop_store.write("owner", "")
                                 if app.desktop_academic:
                                     app.desktop_academic.clear()
                                 if app.clear_browser_cookies:
@@ -368,10 +518,29 @@ class Handler(BaseHTTPRequestHandler):
                                     self.new_cookie = self.session_id
                 else:
                     result = school.handle(self, session.school, op, args)
+            if (
+                isinstance(result, dict)
+                and "connected" in result
+                and "hasSaved" in result
+            ):
+                result = {
+                    **result,
+                    "supportsSSO": True,
+                    "platform": "desktop" if app.desktop_store else "web",
+                    "autoSSO": app.auto_sso,
+                    "oauthAvailable": app.oauth.configured,
+                }
             self.reply_json(200, result)
             return
         if path == "/api/ai/chat" and self.command == "POST":
             self.reply_json(200, (session.personal or app.ai).answer(self.read_json()))
+            return
+        if (
+            not app.desktop_store
+            and not app.public
+            and (path == "/api/web-extension.zip" or session.school.web_identity)
+            and browser_school.extra(self, session.school, self.command, path)
+        ):
             return
         if not school.extra(self, session.school, self.command, path):
             raise ServiceError(404, "请求的资源不存在。")

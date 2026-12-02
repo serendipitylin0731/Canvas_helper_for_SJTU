@@ -3,7 +3,7 @@
   if (!['http://127.0.0.1:8765','http://localhost:8765'].includes(here) || window !== window.top ||
       !['/','/index.html'].includes(location.pathname)) return;
   const channel = 'sjtu-canvas-helper-teaching-v1';
-  const operations = new Set(['probe','begin','poll','scope','academicSession','resumeAcademic','lessons','scores','disconnect']);
+  const operations = new Set(['probe','probeSSO','canvasBegin','canvasPoll','canvasRead','canvasDisconnect','begin','poll','scope','academicSession','resumeAcademic','lessons','scores','disconnect']);
   window.addEventListener('message', async event => {
     const m = event.data;
     if (event.source !== window || event.origin !== here || m?.channel !== channel || m.direction !== 'request' ||
@@ -11,7 +11,7 @@
         typeof m.owner !== 'string' || m.owner.length > 256) return;
     const reply = {channel,direction:'reply',id:m.id};
     try {
-      if (m.op === 'probe') reply.value = !!chrome.runtime.id;
+      if (m.op === 'probe'||m.op==='probeSSO') reply.value = !!chrome.runtime.id;
       else {
         const answer = await chrome.runtime.sendMessage({side:'helper', op:m.op, owner:m.owner, args:m.args || {}});
         if (answer?.error) reply.error = answer.error;

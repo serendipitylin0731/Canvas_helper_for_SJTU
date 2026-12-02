@@ -1,0 +1,360 @@
+"""Desktop sign-in at the window boundary, using synthetic service sessions only."""
+from contextlib import ExitStack
+from http.cookies import SimpleCookie
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest import TestCase
+from unittest.mock import MagicMock, patch
+import http.client
+import http.cookiejar
+import json
+import sys
+import threading
+import urllib.request
+
+from desktop import academic, sso
+from web import school, server
+from web.ai import ServiceError
+
+
+CANVAS = "oc.sjtu.edu.cn"
+PORTAL = "i.sjtu.edu.cn"
+IDENTITY = "jaccount.sjtu.edu.cn"
+NUMBER = "12345678"
+
+
+class Store(dict):
+    def read(self, key):
+        return self.get(key, "")
+
+    def write(self, key, value):
+        if value:
+            self[key] = value
+        else:
+            self.pop(key, None)
+
+
+class Signal:
+    def __init__(self):
+        self.listeners = []
+
+    def __iadd__(self, listener):
+        self.listeners.append(listener)
+        return self
+
+    def emit(self):
+        for listener in self.listeners:
+            listener()
+
+
+class Browser:
+    """One persistent profile. Each official navigation changes the same window."""
+
+    def __init__(self, signed_in=False):
+        self.signed_in = signed_in
+        self.canvas_expired = False
+        self.portal_id = NUMBER
+        self.portal_offline = False
+        self.cancel_at = None
+        self.windows = []
+        self.checked = []
+        self.now = 100.
+
+    def create_window(self, title, url, **options):
+        if url != school.CANVAS + "/":
+            raise AssertionError("Browser did not start at Canvas")
+        w = Window(self, options['hidden'])
+        self.windows.append(w)
+        return w
+
+    def event(self):
+        browser = self
+
+        class Event:
+            stopped = False
+
+            def set(self):
+                self.stopped = True
+
+            def is_set(self):
+                return self.stopped
+
+            def wait(self, seconds):
+                browser.now += seconds
+                browser.windows[-1].advance()
+                return self.stopped
+
+        return Event()
+
+
+class Window:
+    def __init__(self, browser, hidden):
+        self.browser, self.hidden = browser, hidden
+        self.events = SimpleNamespace(closed=Signal())
+        self.location = school.CANVAS + ("/courses" if browser.signed_in and not browser.canvas_expired else "/login")
+        self.phase = "canvas"
+        self.read_origins = []
+        self.navigations = []
+        self.destroyed = False
+
+    def advance(self):
+        if self.phase == self.browser.cancel_at:
+            self.events.closed.emit()
+        elif self.phase == "canvas-idp" and (not self.hidden or self.browser.signed_in):
+            self.browser.signed_in = True
+            self.browser.canvas_expired = False
+            self.phase, self.location = "canvas", school.CANVAS + "/courses"
+        elif self.phase == "portal-idp" and self.browser.signed_in:
+            self.phase, self.location = "portal", academic.SITE + "/home"
+
+    def load_url(self, url):
+        self.navigations.append(url)
+        if url == sso.CANVAS_ENTRY:
+            self.phase = "canvas-idp"
+        elif url == sso.TEACHING_ENTRY:
+            self.phase = "portal-idp"
+        else:
+            raise AssertionError("Unexpected browser navigation")
+        self.location = "https://" + IDENTITY + "/jaccountlogin"
+
+    def get_current_url(self):
+        return self.location
+
+    def get_cookies(self):
+        origin = sso.host(self.location)
+        self.read_origins.append(origin)
+        if origin not in (CANVAS, PORTAL):
+            raise AssertionError("Application attempted to inspect an identity provider")
+        if not self.browser.signed_in:
+            return []
+        # The bridge should retain exact service-domain cookies only.
+        records = []
+        for name, value, domain in (("service", self.phase, origin), ("unrelated", "ignore", "sjtu.edu.cn")):
+            jar = SimpleCookie()
+            jar[name] = value
+            jar[name]["domain"] = domain
+            records.append(jar)
+        return records
+
+    def destroy(self):
+        self.destroyed = True
+
+
+class DesktopLoginTests(TestCase):
+    def setUp(self):
+        self.store = Store()
+        self.academic = academic.Academic(self.store)
+        self.login = sso.Login(self.academic)
+        self.query = academic.query
+        self.session = SimpleNamespace(school=school.SchoolSession())
+        self.browser = Browser()
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(patch.dict(sys.modules, {"webview": self.browser}))
+        stack.enter_context(patch.object(sso, "time", SimpleNamespace(monotonic=lambda: self.browser.now)))
+        stack.enter_context(patch.object(sso, "threading", SimpleNamespace(Event=self.browser.event, Thread=threading.Thread)))
+
+        def canvas(*, cookie, timeout):
+            self.assertEqual(cookie, "service=canvas")
+            self.assertGreater(timeout, 0)
+            self.assertLessEqual(timeout, 6)
+            self.browser.checked.append("canvas")
+            def profile(path):
+                self.assertEqual(path, "users/self/profile")
+                if self.browser.canvas_expired:
+                    raise school.SchoolError("Expired fixture session")
+                return {"id": 27, "login_id": NUMBER}
+            return SimpleNamespace(get=profile)
+
+        def teaching(cookie, grade, query, *, timeout):
+            self.assertEqual(cookie, "service=portal")
+            self.assertFalse(grade)
+            self.browser.checked.append("portal")
+            if self.browser.portal_offline:
+                raise ServiceError(502, "Teaching service offline")
+            return {"kbList": [], "xsxx": {"xh": self.browser.portal_id}}
+
+        stack.enter_context(patch.object(sso.school, "Canvas", canvas))
+        stack.enter_context(patch.object(sso.academic, "query", teaching))
+
+    def test_saved_session_checks_canvas_then_teaching_in_one_hidden_window(self):
+        self.browser.signed_in = True
+        self.assertTrue(self.login.link(self.session, False))
+        self.assertEqual(self.browser.checked, ["canvas", "portal"])
+        self.assertEqual(len(self.browser.windows), 1)
+        w = self.browser.windows[0]
+        self.assertTrue(w.hidden)
+        self.assertEqual(w.navigations, [sso.TEACHING_ENTRY])
+        self.assertEqual(w.read_origins, [CANVAS, PORTAL])
+        self.assertTrue(w.destroyed)
+        self.assertEqual(self.session.school.user, "27")
+        self.assertEqual(self.session.school.canvas_cookie, "service=canvas")
+        self.assertEqual(self.store.read("academic"), "service=portal")
+
+    def test_expired_session_stops_silently_then_interactive_login_links_both(self):
+        self.assertFalse(self.login.link(self.session, False))
+        self.assertFalse(self.session.school.connected)
+        self.assertFalse(self.store)
+        self.assertTrue(self.login.link(self.session, True))
+        hidden, public = self.browser.windows
+        self.assertTrue(hidden.hidden)
+        self.assertFalse(public.hidden)
+        self.assertEqual(public.navigations, [sso.CANVAS_ENTRY, sso.TEACHING_ENTRY])
+        self.assertEqual(self.browser.checked, ["canvas", "portal"])
+        self.assertNotIn(IDENTITY, hidden.read_origins + public.read_origins)
+
+    def test_expired_canvas_and_valid_jaccount_sign_in_without_an_interactive_window(self):
+        self.browser.signed_in = True
+        self.browser.canvas_expired = True
+        self.assertTrue(self.login.link(self.session, False))
+        self.assertEqual(len(self.browser.windows), 1)
+        self.assertTrue(self.browser.windows[0].hidden)
+        self.assertEqual(self.browser.windows[0].navigations, [sso.CANVAS_ENTRY, sso.TEACHING_ENTRY])
+        self.assertEqual(self.browser.checked, ["canvas", "canvas", "portal"])
+        self.assertTrue(self.session.school.connected)
+
+    def test_teaching_profile_for_another_student_commits_nothing(self):
+        self.browser.signed_in = True
+        self.browser.portal_id = "87654321"
+        self.store["academic"] = "existing"
+        with self.assertRaises(ServiceError) as error:
+            self.login.link(self.session, True)
+        self.assertEqual(error.exception.status, 409)
+        self.assertFalse(self.session.school.connected)
+        self.assertEqual(self.store.read("academic"), "existing")
+
+    def test_verified_account_switch_discards_previous_student_state_and_personal_key(self):
+        self.browser.signed_in = True
+        self.session.school.user = "previous"
+        self.session.school.file_cache = {"old-file": "old-student"}
+        self.session.personal = object()
+        self.store.update(owner="previous", academic="previous-teaching", ai="previous-key")
+        self.assertTrue(self.login.link(self.session, True))
+        self.assertEqual(self.session.school.user, "27")
+        self.assertEqual(self.session.school.file_cache, {})
+        self.assertIsNone(self.session.personal)
+        self.assertFalse(self.store.read("ai"))
+        self.assertEqual(self.store.read("owner"), "27")
+        self.assertEqual(self.store.read("academic"), "service=portal")
+
+    def test_user_closing_either_stage_aborts_without_saving(self):
+        for phase in ("canvas-idp", "portal-idp"):
+            with self.subTest(phase=phase):
+                self.browser.signed_in = False
+                self.browser.cancel_at = phase
+                self.assertFalse(self.login.link(self.session, True))
+                self.assertFalse(self.session.school.connected)
+                self.assertEqual(self.session.school.canvas_cookie, "")
+                self.assertFalse(self.store)
+
+    def test_teaching_outage_keeps_verified_canvas_without_reusing_a_teaching_identity(self):
+        self.browser.signed_in = True
+        self.browser.portal_offline = True
+        self.store["academic"] = "previous-identity"
+        self.assertTrue(self.login.link(self.session, True))
+        self.assertTrue(self.session.school.connected)
+        self.assertNotEqual(self.store.read("academic"), "previous-identity")
+
+    def test_interrupted_teaching_response_preserves_canvas_and_same_student_cache(self):
+        self.browser.signed_in = True
+        self.store.update(owner="27", academic="previously-verified")
+        for failure in (TimeoutError(), http.client.IncompleteRead(b'{"kbList":')):
+            with self.subTest(failure=type(failure).__name__):
+                response = MagicMock()
+                response.__enter__.return_value = response
+                response.status, response.headers = 200, {}
+                response.read.side_effect = failure
+                with patch.object(academic, "query", self.query), patch.object(school, "call_http", return_value=response) as request:
+                    self.assertTrue(self.login.link(self.session, False))
+                self.assertTrue(self.session.school.connected)
+                self.assertEqual(self.store.read("academic"), "previously-verified")
+                request.assert_called_once()
+                self.assertGreater(request.call_args.kwargs["timeout"], 0)
+                self.assertLessEqual(request.call_args.kwargs["timeout"], 6)
+
+    def test_slow_teaching_body_cannot_hold_sign_in_or_bind_late_credentials(self):
+        self.browser.signed_in = True
+        release, finished = threading.Event(), threading.Event()
+        timeouts = []
+        original = Window.get_cookies
+
+        def near_deadline(window):
+            cookies = original(window)
+            if window.phase == "portal":
+                self.browser.now += 5.6  # About 150 ms remain after this redirect.
+            return cookies
+
+        def slow_body(cookie, grade, values, *, timeout):
+            timeouts.append(timeout)
+            release.wait(3)
+            finished.set()
+            return {"kbList": [], "xsxx": {"xh": NUMBER}}
+
+        try:
+            with patch.object(Window, "get_cookies", near_deadline), patch.object(academic, "query", slow_body):
+                self.assertTrue(self.login.link(self.session, False))
+            self.assertTrue(self.session.school.connected)
+            self.assertFalse(finished.is_set())
+            self.assertEqual(len(timeouts), 1)
+            self.assertLess(timeouts[0], .2)
+        finally:
+            release.set()
+            self.assertTrue(finished.wait(1))
+        self.assertFalse(self.store.read("academic"))
+
+    def test_logout_invalidates_a_teaching_check_that_was_already_running(self):
+        self.browser.signed_in = True
+        def close_during_check(*args, **kwargs):
+            self.login.clear()
+            return {"kbList": [], "xsxx": {"xh": NUMBER}}
+        with patch.object(sso.academic, "query", side_effect=close_during_check):
+            self.assertFalse(self.login.link(self.session, True))
+        self.assertFalse(self.session.school.connected)
+        self.assertFalse(self.store)
+
+    def test_only_verified_service_hosts_can_be_inspected(self):
+        w = Window(self.browser, hidden=False)
+        for url in ("https://" + IDENTITY + "/login", "https://oc.sjtu.edu.cn.example.invalid/",
+                    "http://oc.sjtu.edu.cn/", "https://oc.sjtu.edu.cn:8443/", "https://a@oc.sjtu.edu.cn/"):
+            with self.subTest(url=url):
+                w.location = url
+                self.assertEqual(sso.scoped_cookie(w, CANVAS), "")
+        self.assertFalse(w.read_origins)
+
+
+class DesktopLogoutTests(TestCase):
+    def test_logout_clears_service_state_local_credentials_and_the_webview_profile(self):
+        store = Store(canvas="fixture-token", ai="fixture-ai", academic="fixture-teaching", owner="27")
+        with TemporaryDirectory() as directory, server.App(("127.0.0.1", 0), directory, {}, desktop_store=store) as app:
+            app.desktop_academic = academic.Academic(store)
+            app.desktop_sso = sso.Login(app.desktop_academic)
+            cleared = []
+            app.clear_browser_cookies = lambda: cleared.append(True)
+            endpoint = "http://127.0.0.1:" + str(app.server_port)
+            client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+            worker = threading.Thread(target=app.serve_forever, daemon=True)
+            worker.start()
+            try:
+                with client.open(endpoint + "/_desktop/" + app.launch_code, timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                session = next(iter(app.sessions.values()))
+                session.school.canvas_cookie = "fixture"
+                session.school.user, session.school.connected = "27", True
+                session.refresh_token = "fixture-refresh"
+                session.personal = object()
+                before = app.desktop_sso.serial
+                req = urllib.request.Request(endpoint + "/api/device/logout", data=b"{}", headers={
+                    "Content-Type": "application/json", "X-Canvas-Helper": "1", "Origin": endpoint,
+                })
+                with client.open(req, timeout=5) as resp:
+                    self.assertTrue(json.load(resp))
+                self.assertEqual(store, {})
+                self.assertFalse(session.school.connected)
+                self.assertEqual(session.school.canvas_cookie, "")
+                self.assertEqual(session.refresh_token, "")
+                self.assertIsNone(session.personal)
+                self.assertGreater(app.desktop_sso.serial, before)
+                self.assertEqual(cleared, [True])
+            finally:
+                app.shutdown()
+                worker.join(2)

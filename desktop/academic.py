@@ -1,6 +1,7 @@
 """Read-only teaching portal access after the student signs in to the official site."""
 
 import datetime as dt
+import http.client
 import json
 import threading
 import time
@@ -32,7 +33,7 @@ def select(rows, keys):
     ]
 
 
-def query(cookie, grade, values):
+def query(cookie, grade, values, *, timeout=35):
     if not cookie:
         raise ServiceError(401, "请登录教学信息服务网。")
     with school.call_http(
@@ -40,6 +41,7 @@ def query(cookie, grade, values):
         SITE + (GRADE if grade else LESSON),
         method="POST",
         body=urlencode(values).encode(),
+        timeout=timeout,
         headers={
             "Cookie": cookie,
             "Referer": SITE + "/",
@@ -47,15 +49,28 @@ def query(cookie, grade, values):
             "X-Requested-With": "XMLHttpRequest",
         },
     ) as response:
+        if response.status >= 500:
+            raise ServiceError(502, "教务服务暂时不可用，请稍后同步。")
         if response.status != 200 or response.headers.get("sessionstatus") == "timeout":
             raise ServiceError(401, "教务会话已过期，请重新登录。")
         try:
             obj = json.loads(school.limited(response, 8 * 1024 * 1024))
             if not isinstance(obj.get("items" if grade else "kbList"), list):
                 raise ValueError()
+        except (OSError, http.client.HTTPException) as err:
+            raise ServiceError(502, "教务响应中断，请稍后同步。") from err
         except (ValueError, AttributeError):
             raise ServiceError(401, "请完成学校登录后再同步。") from None
         return obj
+
+
+def verify_student(record, expected):
+    info = record.get("xsxx") or {}
+    student = str(info.get("xh") or info.get("XH") or "").strip()
+    if student.isdigit() and expected and student not in expected:
+        raise ServiceError(
+            409, "Canvas 与教务显示的学号不同，请退出后选择同一 jAccount。"
+        )
 
 
 def lessons(cookie, year, part):
@@ -99,10 +114,12 @@ class Academic:
         self.store = store
         self.lock = threading.Lock()
         self.epoch = 0
+        self.expected_students = set()
 
     def clear(self):
         with self.lock:
             self.epoch += 1
+            self.expected_students.clear()
             self.store.write("academic", "")
 
     def sign_in(self):
@@ -113,7 +130,7 @@ class Academic:
         closed = threading.Event()
         window = webview.create_window(
             "交大教学信息服务网 · 完成登录后自动返回",
-            SITE + "/xtgl/login_slogin.html",
+            SITE + "/jaccountlogin",
             width=900,
             height=740,
         )
@@ -127,24 +144,25 @@ class Academic:
                 location = urlsplit(window.get_current_url() or "")
                 if location.scheme != "https" or location.netloc != "i.sjtu.edu.cn":
                     continue
-                parts = []
-                for jar in window.get_cookies():
-                    for key, morsel in jar.items():
-                        domain = morsel["domain"].lstrip(".").lower()
-                        if domain not in ("sjtu.edu.cn", "i.sjtu.edu.cn"):
-                            continue
-                        if any(c in morsel.coded_value for c in "\r\n;"):
-                            continue
-                        parts.append(key + "=" + morsel.coded_value)
-                cookie = "; ".join(parts)
+                from .sso import scoped_cookie
+
+                cookie = scoped_cookie(window, "i.sjtu.edu.cn")
                 if not cookie or (
                     last_cookie == cookie and time.monotonic() - last_try < 10
                 ):
                     continue
                 last_cookie, last_try = cookie, time.monotonic()
                 try:
-                    lessons(cookie, *term())
-                except (ServiceError, school.SchoolError):
+                    year, part = term()
+                    data = query(
+                        cookie, False, {"xnm": year, "xqm": part, "kzlx": "ck"}
+                    )
+                    verify_student(data, self.expected_students)
+                except ServiceError as err:
+                    if err.status == 409:
+                        raise
+                    continue
+                except school.SchoolError:
                     continue
                 with self.lock:
                     if generation != self.epoch:

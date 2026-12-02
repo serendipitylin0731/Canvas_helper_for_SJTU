@@ -21,11 +21,17 @@ final class AcademicRecovery {
     private final AcademicEntry.Cookies device;
     private final BooleanSupplier current;
     private final String userAgent;
+    private final boolean freshPortal;
     private final long deadline = System.nanoTime() + 20_000_000_000L;
     private final Map<String,String> original = new LinkedHashMap<>();
     private final Map<String,Change> changes = new LinkedHashMap<>();
 
     AcademicRecovery(AcademicEntry.Cookies device, BooleanSupplier current, String userAgent) {
+        this(device,current,userAgent,false);
+    }
+
+    AcademicRecovery(AcademicEntry.Cookies device, BooleanSupplier current, String userAgent, boolean freshPortal) {
+        this.freshPortal = freshPortal;
         this.device = device;
         this.current = current;
         this.userAgent = userAgent;
@@ -54,8 +60,9 @@ final class AcademicRecovery {
     String header(String address) throws IOException {
         guard();
         String saved = original(address);
-        if (changes.isEmpty()) return saved;
         URI target = URI.create(address);
+        if (freshPortal && "i.sjtu.edu.cn".equalsIgnoreCase(target.getHost())) saved=null;
+        if (changes.isEmpty()) return saved;
         List<Change> matching = new ArrayList<>();
         for (Change c : changes.values()) if (c.applies(target)) matching.add(c);
         matching.sort((a, b) -> Integer.compare(b.path.length(), a.path.length()));

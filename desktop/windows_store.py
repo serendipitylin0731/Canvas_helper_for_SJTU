@@ -45,7 +45,7 @@ class Credentials:
         self.directory.mkdir(parents=True, exist_ok=True)
 
     def path(self, kind):
-        if kind not in ("canvas", "ai", "academic"):
+        if kind not in ("canvas", "ai", "academic", "owner"):
             raise ValueError("未知凭证")
         return self.directory / (kind + ".dpapi")
 

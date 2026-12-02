@@ -8,9 +8,9 @@
 
 | 平台 | 打开方式 | 教务与提醒 |
 | --- | --- | --- |
-| Android 8.0 及以上 | 安装发布页的签名 APK，可直接覆盖更新 | 在 App 内登录教务，支持系统后台截止提醒 |
-| 网页 | 解压发布页的 Web ZIP，在解压目录运行下方命令，用浏览器打开本机地址 | 可在学校登录页导出课表和成绩后导入。本机 Chrome/Edge 还可安装配套教务扩展直接同步。截止提醒需授权通知并保持网页打开 |
-| Windows 10/11 x64 | 双击 Windows x64 EXE，使用系统的 Microsoft Edge WebView2 运行时 | 独立窗口内登录教务。Windows 用户凭证保护（DPAPI）保存 Canvas 密钥、可选个人 AI 密钥及已验证的教务会话。截止提醒需保持应用运行并允许通知 |
+| Android 8.0 及以上 | 安装发布页的签名 APK，可直接覆盖更新 | 首选 jAccount，Canvas 和教务使用同一应用登录窗口；支持系统后台截止提醒 |
+| 网页 | 解压发布页的 Web ZIP，在解压目录运行下方命令，用浏览器打开本机地址 | 本机 Chrome/Edge 配合交大登录扩展复用浏览器的校园会话读取 Canvas 与教务。截止提醒需授权通知并保持网页打开 |
+| Windows 10/11 x64 | 双击 Windows x64 EXE，使用系统的 Microsoft Edge WebView2 运行时 | 复用本应用 WebView2 配置中的 jAccount 会话；需要验证时打开学校窗口。Windows DPAPI 保护可选个人密钥和已验证的教务会话。截止提醒需保持应用运行并允许通知 |
 
 网页使用 Python 3.10 或以上版本的标准库。在仓库根目录或 Web ZIP 的解压目录执行：
 
@@ -20,7 +20,9 @@ python3 -m web.server
 
 Windows 也可使用 `py -3 -m web.server`。默认地址为 `http://127.0.0.1:8765/`。网页中输入的 Canvas 密钥仅留在当前浏览器对应的服务端内存会话，服务重启或会话过期后需重新输入。课程对话和已导入的教务数据按账号保存在浏览器本地。
 
-如需让本机网页直接读取教务，请在 Chrome 或 Edge 的扩展管理中打开开发者模式，选择「加载已解压的扩展程序」，指向 Web 包中的 `web/portal-extension` 或单独的扩展 ZIP 解压目录。打开 `http://127.0.0.1:8765/`，点击「同步教务课表」或「同步正式成绩」，按提示在学校页面完成登录与授权。其他浏览器可以用同步面板里的导出书签和 JSON 导入。
+**本机网页登录**　在 Chrome 或 Edge 的扩展管理中打开开发者模式，选择「加载已解压的扩展程序」，指向 Web 包中的 `web/portal-extension` 或单独的扩展 ZIP 解压目录。回到 `http://127.0.0.1:8765/` 或 `http://localhost:8765/` 并选择「使用 jAccount 登录」。扩展在官方 Canvas 和教务标签页中使用浏览器已有的登录状态。首次关联按学校页面的提示确认。扩展限制在这两个本机地址运行，学校密码和浏览器登录 Cookie 均留在学校页面及浏览器内。刷新或重新打开浏览器时会重新核对账号。若已关闭学校标签页，扩展会使用原浏览器配置重新建立连接。
+
+**托管网页**　学校已为应用开通 Canvas Developer Key 的站点，可在服务端设置 `CANVAS_CLIENT_ID`、`CANVAS_CLIENT_SECRET`，并登记 `https://站点域名/auth/canvas/callback` 为回调地址。登录按钮会打开 Canvas 官方 OAuth 授权页，经学校 jAccount 登录后回到应用。应用密钥仅存于服务器。该方式授予 Canvas 访问权限，远程网页的教务数据可使用学校官网导出后导入。服务器部署及 AI 配对见下节。[Canvas 官方 OAuth 文档](https://developerdocs.instructure.com/services/canvas/oauth2/file.oauth)
 
 ## 课程 AI 助教
 
@@ -32,13 +34,13 @@ Windows 也可使用 `py -3 -m web.server`。默认地址为 `http://127.0.0.1:8
 - **使用服务端密钥**　在运行网页服务的目录中创建 `.env`，设置 `API_BASE_URL=https://models.sjtu.edu.cn/api/v1` 和 `API_key=你的学校模型密钥`，再启动服务。Windows 独立版可读取 EXE 同目录的 `.env`。密钥不随代码、安装包或网页资源发布。
 - 网关对同一密钥执行每 60 秒最多 20 次请求的限制，并显示服务器的限流反馈。安卓直连、不同主机或其他客户端使用同一密钥时，合计次数以校方接口为准。一次提问只调用选中的一个模型。
 
-若让手机使用自己的网页服务，可在服务器配置 HTTPS 反向代理并保留外部 `Host`，以 `python3 -m web.server --public-origin https://你的服务域名` 启动。运行 `python3 -m web.server --show-pair-code` 可在自己的终端查看配对码。安卓选择「自建 Canvas Helper 服务」并填写 HTTPS 地址及配对码。远程网页也需要配对，配对码仅交给允许共用该服务的人。
+若让手机使用自己的网页服务，可在服务器配置 HTTPS 反向代理并保留外部 `Host`，以 `python3 -m web.server --public-origin https://你的服务域名` 启动。运行 `python3 -m web.server --show-pair-code` 可在自己的终端查看配对码。安卓选择「自建 Canvas Helper 服务」并填写 HTTPS 地址及配对码。配置学校 OAuth 的远程网页通过学校授权登录；仅使用配对模式的站点需要配对码。配对码仅交给允许共用该服务的人。
 
 ## 首次使用
 
-1. 在交大 Canvas 的「账户 → 设置」生成个人访问密钥，打开 App 后粘贴并连接。之后启动时，App 会自动验证已保存的 Canvas 密钥，并独立尝试恢复本机的教务登录。成功的服务直接显示数据；需要重新认证时仍可使用主界面。
-2. 如需作业提醒，保留登录页的提醒选项，并允许系统通知。App 在截止前 24 小时和 1 小时两个时段检查未提交作业，同一截止时间的同一时段只提醒一次。Android 大约每 30 分钟安排一次联网检查，省电模式和网络状态会影响送达时间。
-3. 在「课表 → 同步教务课表」连接教学信息服务网。已有登录可直接同步；登录过期时会打开学校的 jAccount 页面。可通过学校网页或交我办完成登录。如果首次连接中断或 20 秒内未显示登录内容，App 会切换到教务登录页。也可以随时点「改用教务登录页」，在学校页面选择「通过 jAccount 登录」。返回后会检查教务登录状态，也可点「检查登录」。各学期排课按日期合并，正式成绩可在「成绩」页单独同步。
+1. 打开应用时先检查当前登录环境。已登录且授权有效时直接进入首页；未登录时，安卓和桌面版打开学校官方 jAccount 窗口，浏览器请点击「使用 jAccount 登录」。完成一次统一认证后，Canvas 和教学信息服务网分别建立自己的会话。密码和二次验证始终在学校页面完成。安卓使用本 App 的学校登录窗口，Windows 使用本应用的 WebView2 配置。手机上其他 App 或桌面其他浏览器里的登录资料由系统隔离。主动退出后，下一次启动会等待你再次选择登录。已有个人 Canvas 密钥仍可在「其他连接方式」使用。[交大统一认证](https://developer.sjtu.edu.cn/auth/jaccount.html)
+2. 如需作业提醒，登录后在设置中打开「截止提醒」，并允许系统通知。App 在截止前 24 小时和 1 小时两个时段检查未提交作业，同一截止时间的同一时段只提醒一次。Android 大约每 30 分钟安排一次联网检查，省电模式和网络状态会影响送达时间。
+3. 在「课表 → 同步教务课表」可更新教学信息服务网的数据。已有登录可直接同步；登录过期时会打开学校的 jAccount 页面。可通过学校网页或交我办完成登录。如果首次连接中断或 20 秒内未显示登录内容，App 会切换到教务登录页。也可以随时点「改用教务登录页」，在学校页面选择「通过 jAccount 登录」。返回后会检查教务登录状态，也可点「检查登录」。各学期排课按日期合并，正式成绩可在「成绩」页单独同步。
 
 ## 日常操作
 
@@ -87,4 +89,4 @@ adb shell am start -n cn.sjtu.canvashelper.test/cn.sjtu.canvashelper.ShareFixtur
 
 ## 其他平台打包
 
-运行 `python3 scripts/package_web.py` 生成网页版及配套教务扩展的 ZIP。在 Windows x64 上安装 `desktop/requirements.txt`，运行 `py -3 desktop/build_windows.py` 生成自带 Python 的桌面 EXE。三个平台的分发产物均放在 Git 忽略的 `release/` 目录。
+运行 `python3 scripts/package_web.py` 生成网页版及配套交大登录扩展的 ZIP。在 Windows x64 上安装 `desktop/requirements.txt`，运行 `py -3 desktop/build_windows.py` 生成自带 Python 的桌面 EXE。三个平台的分发产物均放在 Git 忽略的 `release/` 目录。

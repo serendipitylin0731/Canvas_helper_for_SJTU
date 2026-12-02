@@ -197,7 +197,7 @@ public final class ReaderActivity extends Activity {
         if (format.kind == PreviewFormat.Kind.VIDEO || format.kind == PreviewFormat.Kind.AUDIO) {
             io.execute(() -> {
                 try {
-                    String signed = new Canvas(Vault.token(this)).object("files/" + id + "/public_url").getString("public_url");
+                    String signed = Canvas.account(this).object("files/" + id + "/public_url").getString("public_url");
                     if (!"https".equals(Uri.parse(signed).getScheme())) throw new IOException("缺少播放地址");
                     play(Uri.parse(signed), format, true);
                 } catch (Exception e) { if (!closed) loadLocal(format); }
@@ -210,7 +210,7 @@ public final class ReaderActivity extends Activity {
         if (closed) throw new IOException("预览已关闭");
         File file = File.createTempFile("preview-", ".tmp", getCacheDir());
         try {
-            HttpURLConnection h = Canvas.download(new URL(url), Vault.token(this), false);
+            HttpURLConnection h = Canvas.account(this).downloadFile(new URL(url));
             try (InputStream in = h.getInputStream(); OutputStream out = new FileOutputStream(file)) {
                 Canvas.copy(in, out, MAX_PREVIEW_BYTES);
             } finally { h.disconnect(); }
@@ -335,7 +335,7 @@ public final class ReaderActivity extends Activity {
                 if (cached != null && !cookies && src.equals(url)) {
                     try (InputStream in = new FileInputStream(cached)) { Canvas.copy(in, out, Long.MAX_VALUE); }
                 } else {
-                    HttpURLConnection h = Canvas.download(new URL(src), cookies ? null : Vault.token(this), cookies);
+                    HttpURLConnection h = cookies ? Canvas.download(new URL(src), null, true) : Canvas.account(this).downloadFile(new URL(src));
                     try (InputStream in = h.getInputStream()) { Canvas.copy(in, out, Long.MAX_VALUE); }
                     finally { h.disconnect(); }
                 }

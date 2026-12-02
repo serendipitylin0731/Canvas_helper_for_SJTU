@@ -7,18 +7,20 @@ const Model = require('../app/src/main/assets/model.js');
 
 const source = fs.readFileSync(path.join(__dirname, '../app/src/main/assets/app.js'), 'utf8');
 
-function launch(saved, authenticate, school = async () => null) {
-  const cache = new Map();
+function launch(saved, authenticate, school = async () => null, sso) {
+  const cache = sso?.cache || new Map();
   const operations = [];
   const frames = [];
   let nativeReady;
   const ready = new Promise(resolve => { nativeReady = resolve; });
   const snapshot = { hasSaved: saved, connected: false, user: saved ? 'fixture' : '' };
+  if(sso)Object.assign(snapshot,{supportsSSO:true,platform:sso.platform,autoSSO:sso.autoSSO,signedOut:sso.signedOut});
   const context = vm.createContext({
     Model, window: {}, frames, setInterval() {},
     localStorage: {
       getItem: key => cache.get(key) ?? null,
       setItem: (key, value) => cache.set(key, value),
+      removeItem: key => cache.delete(key),
     },
     document: { querySelector() {}, addEventListener() {}, documentElement: { classList: { toggle() {} } } },
     Device: {
@@ -28,6 +30,9 @@ function launch(saved, authenticate, school = async () => null) {
           if (op === 'state') return snapshot;
           if (op === 'resumeLogin') return authenticate(snapshot);
           if (op === 'resumeAcademic') return school();
+          if (op === 'resumeSSO') return sso.resume(snapshot);
+          if (op === 'loginSSO') return sso.login(snapshot);
+          if (op === 'logout') return true;
           if (op === 'ready') { nativeReady(); return true; }
           throw new Error('Unexpected native call: ' + op);
         }).then(value => context.window.reply(id, value), error => context.window.reply(id, null, error.message));
@@ -137,4 +142,88 @@ test('an old academic reply cannot populate a newly selected account', async () 
   await new Promise(setImmediate);
   assert.equal(app.cache.size, 0);
   assert.equal(app.run('academicActive'), false);
+});
+
+const settle = () => new Promise(setImmediate);
+
+test('unified startup verifies the campus session before accessing course or teaching data', async () => {
+  let finish;
+  const app=launch(false,null,async()=>response,{
+    platform:'desktop',
+    resume:snapshot=>new Promise(resolve=>{finish=()=>resolve({...snapshot,connected:true,user:'campus-A'});}),
+    login:()=>{throw Error('unexpected interactive sign-in');}
+  });
+  await app.ready;
+  assert.deepEqual(app.operations,['state','resumeSSO','ready']);
+  assert.equal(app.frames.at(-1).restoring,true);
+  assert.equal(app.frames.at(-1).connected,false);
+  app.run("window.incoming('assignment/1/2','')");
+  finish();await settle();
+  assert.deepEqual(app.operations,['state','resumeSSO','ready','resumeAcademic']);
+  assert.equal(app.frames.at(-1).page,'assignment');
+  assert.equal(app.frames.at(-1).connected,true);
+  assert.equal(app.run("stored('officialGrades',[])[0].cj"),'90');
+});
+
+test('web sign-in requires a click and cancelling does not open a second window', async () => {
+  let clicks=0;
+  const app=launch(false,null,async()=>null,{
+    platform:'web',resume:s=>s,login:s=>++clicks===1?s:{...s,connected:true,user:'campus-A'}
+  });
+  await app.ready;await settle();
+  assert.deepEqual(app.operations,['state','resumeSSO','ready']);
+  await app.run('unifiedLogin(true)');
+  assert.equal(app.frames.at(-1).connected,false);
+  assert.match(app.run('loginError'),/再次/);
+  await app.run('unifiedLogin(true)');
+  assert.equal(clicks,2);assert.equal(app.frames.at(-1).connected,true);
+});
+
+test('Android and desktop open official sign-in once after a missing session', async () => {
+  for(const platform of ['android','desktop']){
+    const app=launch(false,null,async()=>null,{platform,resume:()=>{throw Error('会话已到期');},login:s=>s});
+    await app.ready;await settle();
+    assert.deepEqual(app.operations,['state','resumeSSO','ready','loginSSO']);
+    assert.ok(app.frames.every(x=>!x.connected));
+    assert.match(app.run('loginError'),/尚未完成/);
+  }
+});
+
+test('logout suppresses silent and interactive restore across cold starts until a user signs in', async () => {
+  const cache=new Map();
+  const options={platform:'android',cache,resume:s=>({...s,user:'former',connected:true}),login:s=>({...s,user:'next',connected:true})};
+  const first=launch(false,null,async()=>null,options);
+  await first.ready;await settle();first.run('ask=async()=>true');
+  await first.run('forgetAccount()');
+  assert.equal(first.frames.at(-1).connected,false);
+  assert.equal(cache.get('canvas-helper:sso-signed-out'),'1');
+  const second=launch(false,null,async()=>null,options);await second.ready;await settle();
+  assert.deepEqual(second.operations,['state','ready']);
+  assert.ok(second.frames.every(x=>!x.connected));
+  await second.run('unifiedLogin(true)');
+  assert.equal(second.run('state.user'),'next');
+  assert.equal(cache.has('canvas-helper:sso-signed-out'),false);
+});
+
+test('changing campus identities resets application and in-flight academic caches', async () => {
+  let finish;
+  const app=launch(false,null,()=>new Promise(r=>{finish=r;}),{
+    platform:'desktop',resume:s=>({...s,user:'A',connected:true}),login:s=>s
+  });
+  await app.ready;await settle();
+  app.run("courses=[{id:3,name:'A 课程'}];cache.set('courses/private','A');sharedFiles=[{name:'A 文档'}];stack.push({page:'assignment',a:1,c:3});apply({user:'B',connected:true})");
+  finish(response);await settle();
+  assert.equal(app.run("state.platform"),'desktop');
+  assert.equal(app.run("current().page"),'home');
+  assert.equal(app.run("courses.length+sharedFiles.length+cache.size"),0);
+  assert.equal(app.run("stored('officialGrades',[]).length"),0);
+});
+
+test('native logout marker keeps a fresh WebView signed out after its website data was cleared', async () => {
+  const app=launch(true,null,async()=>{throw Error('unexpected teaching access');},{
+    platform:'android',signedOut:true,resume:()=>{throw Error('unexpected silent restore');},login:s=>s
+  });
+  await app.ready;await settle();
+  assert.deepEqual(app.operations,['state','ready']);
+  assert.equal(app.frames.at(-1).connected,false);
 });

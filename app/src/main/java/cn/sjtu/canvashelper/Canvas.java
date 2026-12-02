@@ -1,6 +1,8 @@
 package cn.sjtu.canvashelper;
 
 import android.content.ContentResolver;
+import android.content.Context;
+import android.webkit.CookieManager;
 import android.net.Uri;
 import org.json.*;
 import java.io.*;
@@ -11,16 +13,38 @@ import java.util.regex.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 final class Canvas {
-    static final String SITE = "https://oc.sjtu.edu.cn";
+    static final String SITE = CanvasSession.SITE;
     static final String API = SITE + "/api/v1/";
     private static final Pattern NEXT = Pattern.compile("<([^>]+)>\\s*;\\s*rel=\"next\"");
-    private final String token;
-    Canvas(String token) { this.token = token; }
+    private final String token, cookie;
+    private static String lastCookie, lastUser;
 
-    static boolean canvas(URL u) {
-        return "https".equals(u.getProtocol()) && "oc.sjtu.edu.cn".equalsIgnoreCase(u.getHost())
-            && (u.getPort() == -1 || u.getPort() == 443) && u.getUserInfo() == null;
+    Canvas(String token) { this(token,null); }
+    private Canvas(String token, String cookie) { this.token=token; this.cookie=cookie; }
+
+    static Canvas browser() throws IOException {
+        // Root-path cookies are valid on every Canvas resource. Each client freezes one session so an
+        // account switch mid-upload cannot change the owner of the submission.
+        String value=CookieManager.getInstance().getCookie(SITE+"/");
+        if (value==null || value.isEmpty()) throw new IOException("请通过 jAccount 登录 Canvas");
+        return new Canvas(null,value);
     }
+
+    static Canvas account(Context c) throws Exception {
+        var prefs=Vault.prefs(c);
+        if (!"sso".equals(prefs.getString("canvasMode",""))) return new Canvas(Vault.token(c));
+        String owner=prefs.getString("user","");
+        Canvas api=browser();
+        synchronized (Canvas.class) {
+            if (!owner.isEmpty() && owner.equals(lastUser) && api.cookie.equals(lastCookie)) return api;
+        }
+        if (owner.isEmpty() || !owner.equals(api.verifyUser())) throw new IOException("Canvas 账号已切换，请先退出原账号");
+        return api;
+    }
+
+    static synchronized void forgetSession() { lastCookie=lastUser=null; }
+
+    static boolean canvas(URL u) { return CanvasSession.origin(u); }
 
     static HttpURLConnection open(URL u) throws Exception {
         if (!"https".equals(u.getProtocol()) || u.getUserInfo() != null) throw new IOException("仅支持 HTTPS 链接");
@@ -62,10 +86,11 @@ final class Canvas {
         throw new IOException(msg+"（HTTP "+s+"）");
     }
 
-    private HttpURLConnection authenticated(URL url) throws Exception {
+    private HttpURLConnection authenticated(URL url, boolean write) throws Exception {
         if (!canvas(url) || !url.getPath().startsWith("/api/v1/")) throw new IOException("无效的 Canvas API 地址");
         HttpURLConnection h=open(url);
-        h.setRequestProperty("Authorization","Bearer "+token);
+        CanvasSession.apply(h,cookie,token,write);
+        if (cookie!=null) h.setRequestProperty("X-Requested-With","XMLHttpRequest");
         h.setRequestProperty("Accept","application/json");
         return h;
     }
@@ -75,11 +100,11 @@ final class Canvas {
         JSONArray result = new JSONArray();
         Set<String> seen = new HashSet<>();
         while (seen.add(url.toString())) {
-            HttpURLConnection h=authenticated(url);
+            HttpURLConnection h=authenticated(url,false);
             try {
                 check(h);
                 Object data;
-                try (InputStream in=h.getInputStream()) { data=new JSONTokener(read(in,32*1024*1024)).nextValue(); }
+                try (InputStream in=h.getInputStream()) { data=new JSONTokener(CanvasSession.json(read(in,32*1024*1024))).nextValue(); }
                 if (!list) return data;
                 if (!(data instanceof JSONArray)) throw new IOException("列表数据格式异常");
                 JSONArray rows=(JSONArray)data;
@@ -97,33 +122,45 @@ final class Canvas {
     }
     JSONObject object(String path) throws Exception { return (JSONObject)get(path,false); }
 
-    String verifyUser() throws Exception {
-        HttpURLConnection h=authenticated(new URL(API+"users/self/profile"));
+    String verifyUser() throws Exception { return profile().getString("id"); }
+
+    JSONObject profile() throws Exception {
+        HttpURLConnection h=authenticated(new URL(API+"users/self/profile"),false);
         h.setConnectTimeout(5000);
         h.setReadTimeout(7000);
         try {
             check(h);
             try(InputStream in=h.getInputStream()) {
-                return new JSONObject(read(in,1024*1024)).getString("id");
+                JSONObject profile=new JSONObject(CanvasSession.json(read(in,1024*1024)));
+                String user=profile.getString("id");
+                if (cookie!=null) synchronized (Canvas.class) { lastUser=user; lastCookie=cookie; }
+                return profile;
             }
         } finally { h.disconnect(); }
     }
 
     private JSONObject post(String path, JSONObject body) throws Exception {
-        HttpURLConnection h=authenticated(new URL(API+path));
+        HttpURLConnection h=authenticated(new URL(API+path),true);
         try {
             h.setDoOutput(true); h.setRequestMethod("POST"); h.setRequestProperty("Content-Type","application/json; charset=utf-8");
             try (OutputStream out=h.getOutputStream()) { out.write(body.toString().getBytes(UTF_8)); }
             check(h);
-            try (InputStream in=h.getInputStream()) { return new JSONObject(read(in,4*1024*1024)); }
+            try (InputStream in=h.getInputStream()) { return new JSONObject(CanvasSession.json(read(in,4*1024*1024))); }
         } finally { h.disconnect(); }
     }
 
+    HttpURLConnection downloadFile(URL url) throws Exception { return follow(url,token,cookie,false); }
+
     static HttpURLConnection download(URL url, String token, boolean cookies) throws Exception {
+        return follow(url,token,null,cookies);
+    }
+
+    private static HttpURLConnection follow(URL url, String token, String session, boolean cookies) throws Exception {
+        URL first=url;
         for (int i=0;i<8;i++) {
             HttpURLConnection h=open(url);
-            if (canvas(url) && token!=null) h.setRequestProperty("Authorization","Bearer "+token);
-            if (cookies) {
+            CanvasSession.apply(h,session,token,false);
+            if (cookies && first.getHost().equalsIgnoreCase(url.getHost()) && (first.getPort()==-1?443:first.getPort())==(url.getPort()==-1?443:url.getPort())) {
                 String cookie=android.webkit.CookieManager.getInstance().getCookie(url.toString());
                 if (cookie!=null) h.setRequestProperty("Cookie",cookie);
             }
@@ -152,6 +189,7 @@ final class Canvas {
         HttpURLConnection h=open(url);
         String boundary="canvas-"+UUID.randomUUID();
         try {
+            if (cookie!=null && canvas(url)) CanvasSession.apply(h,cookie,null,true);
             h.setRequestMethod("POST"); h.setDoOutput(true);
             h.setRequestProperty("Content-Type","multipart/form-data; boundary="+boundary);
             ByteArrayOutputStream header=new ByteArrayOutputStream();
@@ -172,10 +210,10 @@ final class Canvas {
             if ((status>=300 && status<400) || (status==201 && h.getHeaderField("Location")!=null)) {
                 URL next=new URL(url,h.getHeaderField("Location"));
                 h.disconnect();
-                h=download(next,token,false);
+                h=downloadFile(next);
             } else check(h);
             try(InputStream in=h.getInputStream()) {
-                return new JSONObject(read(in,1024*1024)).getLong("id");
+                return new JSONObject(CanvasSession.json(read(in,1024*1024))).getLong("id");
             }
         } finally { h.disconnect(); }
     }

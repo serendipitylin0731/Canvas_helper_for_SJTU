@@ -11,6 +11,8 @@ const iconPaths={
 let state={}, stack=[{page:'home'}], seq=0, version=0, incomingRoute='', toastTimer;
 let courses=[], cache=new Map(), sharedFiles=[];
 let restoring=false, signingIn=false, loginError='';
+const signedOutKey='canvas-helper:sso-signed-out';
+let loginGeneration=0;
 let academicActive=false, resumingAcademic=false, portalEpoch=0;
 const guestSchool=new Map();
 const waiting=new Map();
@@ -88,10 +90,26 @@ function resetAcademic(){
   syncing=false;syncError='';syncMessage='';
 }
 function apply(s){
-  if((state.user||'')!==(s.user||''))resetAcademic();
-  state=s;document.documentElement.classList.toggle('dark',s.dark);
+  if(String(state.user||'')!==String(s.user||'')){
+    resetAcademic();cache.clear();courses=[];sharedFiles=[];previewChat=null;
+    if(state.user){assistant?.hide();stack=[{page:'home'}];incomingRoute='';}
+  }
+  state={...s,supportsSSO:s.supportsSSO??state.supportsSSO,platform:s.platform??state.platform};
+  document.documentElement.classList.toggle('dark',s.dark);
+}
+function signedOut(){
+  try{return localStorage.getItem(signedOutKey)==='1';}catch(_){return false;}
+}
+function rememberSignOut(value){
+  try{if(value)localStorage.setItem(signedOutKey,'1');else localStorage.removeItem(signedOutKey);}catch(_){}
 }
 window.systemTheme=dark=>{if(state.theme==='system'){state.dark=dark;document.documentElement.classList.toggle('dark',dark);}};
+window.addEventListener?.('storage',e=>{
+  if(e.key===signedOutKey && e.newValue==='1' && state.supportsSSO){
+    loginGeneration++;restoring=false;signingIn=false;loginError='';
+    apply({...state,connected:false,user:''});root('home');
+  }
+});
 let activityVisible=true;
 function updateMotion(){document.documentElement.classList.toggle('background-paused',!activityVisible||document.hidden);}
 window.appVisibility=visible=>{activityVisible=visible;updateMotion();};
@@ -141,6 +159,10 @@ function render(){
   version++;const r=current();main.replaceChildren();topBar.replaceChildren();nav.replaceChildren();window.scrollTo(0,0);
   if(stack.length>1){const b=button('',()=>window.back(),'back');b.append(icon('back'),el('span','','返回'));topBar.append(b);}
   else {const brand=el('div','brand'),mark=el('span','brand-mark');mark.append(icon('book'));brand.append(mark,el('span','','Canvas Helper'));topBar.append(brand);}
+  if(state.supportsSSO && !state.connected){
+    if(r.page==='login')login();else schoolLoginPage();
+    updateAssistant(r);return;
+  }
   if(state.connected||academicActive){
     const a=el('div','line');
     a.append(ib('刷新','refresh',()=>{cache.clear();render();}),ib('设置','settings',()=>{if(r.page!=='settings')go('settings');}));
@@ -187,6 +209,55 @@ function guestPage(page){
     else empty(main,'登录教学信息服务网查看今日课表。','登录教务',()=>syncPortal('schedule'));
   }
 }
+function schoolLoginPage(){
+  heading(main,'登录 Canvas Helper','上海交通大学');
+  const card=el('section','box guest-card sso-card');
+  if(restoring || signingIn){
+    const label=el('p','',restoring?'正在检查已有的交大登录状态…':'请在学校登录窗口完成 jAccount 认证…');
+    label.setAttribute('role','status');card.append(label);
+  }else{
+    card.append(el('h2','','交大统一身份认证'),el('p','half-note','使用 jAccount 登录，进入 Canvas 课程并同步教务课表和成绩。'));
+    if(loginError){const warning=el('p','sso-feedback',loginError);warning.setAttribute('role','status');card.append(warning);}
+    const launch=button('用 jAccount 登录',()=>unifiedLogin(true),'btn primary wide');
+    launch.dataset.ssoLogin='';card.append(launch);
+    const alternatives=el('details','sso-alternatives');
+    alternatives.append(el('summary','','其他连接方式'),button('使用 Canvas 个人访问密钥',()=>go('login'),'text-btn'));
+    if(state.hasSaved)alternatives.append(button('退出并清除本机账号',forgetAccount,'text-btn'));
+    card.append(alternatives);
+  }
+  main.append(card);
+}
+async function unifiedLogin(interactive,autoOpen=false){
+  if(signingIn||restoring)return;
+  const attempt=++loginGeneration;
+  const explicitlyOut=signedOut()||state.signedOut===true;
+  if(!interactive && explicitlyOut){render();return;}
+  if(interactive)rememberSignOut(false); // A browser OAuth callback may reload the app before replying.
+  loginError='';signingIn=interactive;restoring=!interactive;render();
+  try{
+    const checked=await call(interactive?'loginSSO':'resumeSSO');
+    if(attempt!==loginGeneration)return;
+    if(!signedOut() && checked?.connected && checked.user!=null && String(checked.user).trim()){
+      apply({...checked,connected:true});rememberSignOut(false);
+    }else{
+      state.connected=false;
+      loginError=interactive?'尚未完成学校登录，可以再次打开登录窗口。':'';
+    }
+  }catch(e){
+    if(attempt!==loginGeneration)return;
+    state.connected=false;loginError=e.message||'暂时无法连接学校，请重试。';
+  }finally{
+    if(attempt===loginGeneration){
+      signingIn=false;restoring=false;
+      if(interactive && !state.connected && explicitlyOut)rememberSignOut(true);
+      render();
+    }
+  }
+  if(state.connected){restoreAcademic();handleIncoming();}
+  else if(autoOpen && !signedOut() && state.autoSSO!==false && ['android','desktop'].includes(state.platform)){
+    await unifiedLogin(true);
+  }
+}
 async function restoreLogin(){
   if(restoring||signingIn)return;
   restoring=true;loginError='';render();
@@ -199,11 +270,13 @@ async function restoreLogin(){
 async function forgetAccount(){
   if(signingIn||restoring)throw Error('正在登录，请稍候');
   if(syncing)throw Error('正在同步，请稍候');
-  if(!await ask('移除本机账号？','将清除本机保存的密钥、课程对话、教务课表和成绩。','移除账号'))return;
+  const title=state.supportsSSO?'退出当前账号？':'移除本机账号？';
+  if(!await ask(title,'将清除本机的登录信息、课程对话、教务课表和成绩。','确认退出'))return;
   const user=state.user;resetAcademic();await call('logout');
+  if(state.supportsSSO)rememberSignOut(true);
   if(user)assistant?.clearUser(user);
   for(const k of ['terms','anchors','scheduleAt','officialGrades','gradesAt','syncErrors'])localStorage.removeItem('u'+user+k);
-  cache.clear();courses=[];sharedFiles=[];loginError='';apply(await call('state'));root('home');
+  cache.clear();courses=[];sharedFiles=[];loginError='';apply({...await call('state'),connected:false,user:''});root('home');
 }
 function login(){
   heading(main,'连接 Canvas','上海交通大学');
@@ -214,15 +287,18 @@ function login(){
   const remind=el('label','login-remind'),check=el('input');check.type='checkbox';check.checked=state.hasSaved?state.remind:true;remind.append(check,el('span','','提醒我即将截止的作业'));
   const storageHint=document.querySelector('meta[name=canvas-desktop]')?'密钥由当前 Windows 用户加密保存在这台电脑上。':
     document.querySelector('meta[name=canvas-web]')?'密钥保存在服务端的当前浏览器会话中，服务重启后需重新填写。':'密钥将加密保存在这台设备上。';
-  box.append(label,input,el('p','hint','在 Canvas 的「账户 → 设置」中生成访问密钥。'+storageHint),remind,submit,status);
+  box.append(label,input,el('p','hint','在 Canvas 的「账户 → 设置」中生成访问密钥。'+storageHint));
+  if(!state.supportsSSO)box.append(remind);
+  box.append(submit,status);
   box.addEventListener('submit',async e=>{
     e.preventDefault();if(signingIn||restoring)return;if(!input.value.trim()){status.textContent='请输入访问密钥';return;}
     signingIn=true;submit.disabled=true;submit.textContent='正在验证…';status.textContent='';
     try{
       apply(await call('login',{token:input.value}));input.value='';loginError='';
+      if(state.supportsSSO)rememberSignOut(false);
       if(current().page==='login')stack.pop();
       render();handleIncoming();
-      if(check.checked!==state.remind){apply(await call('remind',{on:check.checked}));if(check.checked&&!state.remind)toast('可在设置中开启截止提醒');}
+      if(!state.supportsSSO && check.checked!==state.remind){apply(await call('remind',{on:check.checked}));if(check.checked&&!state.remind)toast('可在设置中开启截止提醒');}
     }
     catch(err){status.textContent=err.message;if(!box.isConnected)loginError=err.message;}
     finally{signingIn=false;submit.disabled=false;submit.textContent='连接账号';if(!box.isConnected&&!state.connected)render();}
@@ -232,7 +308,9 @@ function login(){
 }
 const courseQuery='include[]=term&include[]=teachers&include[]=total_scores';
 async function allCourses(){
+  const owner=state.user;
   const [all,active,past]=await Promise.all([api('courses?'+courseQuery),api('courses?enrollment_state=active&'+courseQuery),api('courses?enrollment_state=completed&'+courseQuery)]);
+  if(owner!==state.user)throw Error('当前账号已切换');
   courses=M.distinct([...active,...all,...past]).filter(c=>c.name);
   return {courses,active:new Set(active.map(c=>c.id))};
 }
@@ -382,7 +460,7 @@ function assignmentPage(r){
 }
 async function attachmentControls(zone,r,title){
   try{
-    sharedFiles=await call('files');if(!zone.isConnected)return;
+    const files=await call('files');if(!zone.isConnected)return;sharedFiles=files;
     const box=el('div','box');
     sharedFiles.forEach(f=>{
       const row=el('div','filename');row.append(el('span','',f.name),button('移除',async()=>{await call('removeFile',{key:f.key});attachmentControls(zone,r,title);},'text-btn'));box.append(row);
@@ -670,10 +748,14 @@ async function startApp(){
   try{
     const saved=await call('state');
     apply({...saved,connected:false});
-    restoreAcademic();
-    if(saved.hasSaved)restoreLogin();else render();
+    if(saved.supportsSSO){
+      if(saved.signedOut||signedOut())render();else unifiedLogin(false,true);
+    }else{
+      restoreAcademic();
+      if(saved.hasSaved)restoreLogin();else render();
+    }
   }catch(e){
-    state.connected=false;loginError='未能读取本机登录状态，请连接 Canvas。';render();
+    state.connected=false;state.supportsSSO=true;loginError='未能读取本机登录状态，请重新打开学校登录。';render();
   }
   await call('ready');
 }

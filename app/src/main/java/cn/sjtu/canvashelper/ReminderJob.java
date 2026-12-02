@@ -14,7 +14,7 @@ public final class ReminderJob extends JobService {
 
     static void schedule(Context c) {
         JobScheduler jobs=c.getSystemService(JobScheduler.class);
-        if(!Vault.prefs(c).getBoolean("remind",false) || !Vault.prefs(c).contains("secret")) {
+        if(!Vault.prefs(c).getBoolean("remind",false) || Vault.prefs(c).getString("user","").isEmpty()) {
             jobs.cancel(JOB); return;
         }
         c.getSystemService(NotificationManager.class).createNotificationChannel(
@@ -41,7 +41,7 @@ public final class ReminderJob extends JobService {
         String user=prefs.getString("user","");
         NotificationManager nm=getSystemService(NotificationManager.class);
         if(!prefs.getBoolean("remind",false) || !nm.areNotificationsEnabled()) return;
-        Canvas api=new Canvas(Vault.token(this));
+        Canvas api=Canvas.account(this);
         JSONArray courses=api.list("courses?enrollment_state=active");
         SharedPreferences sent=getSharedPreferences("notified",MODE_PRIVATE);
         for(Map.Entry<String,?> e:sent.getAll().entrySet()) {

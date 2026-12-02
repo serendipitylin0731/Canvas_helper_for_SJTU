@@ -117,6 +117,14 @@
       try {
         const who=await identity();
         if(run!==generation)return;
+        if(link.expected) {
+          if(who.fingerprint!==link.expected) {
+            note.textContent='教务登录与 Canvas 学号不一致。请切换到同一学校账号，再检查登录。';
+            controls.replaceChildren(button('检查登录',verify),cancel);await call({op:'attention'});return;
+          }
+          if(await call({op:'grant',flow:link.flow,fingerprint:who.fingerprint})){host.remove();return;}
+        }
+        if(link.sso)await call({op:'attention'});
         note.textContent='允许本机 Canvas Helper 的「'+(link.owner || '访客')+'」读取学号尾号 '+who.id.slice(-4)+' 的课表和成绩？';
         const allow=button('同意关联',async()=>{
           allow.disabled=true;

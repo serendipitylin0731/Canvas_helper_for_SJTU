@@ -31,25 +31,24 @@ class ServiceError(Exception):
         self.retry = retry
 
 
+CONFIG_KEYS = {
+    "API_BASE_URL",
+    "API_key",
+    "API_KEY",
+    "CANVAS_HELPER_PAIR_TOKEN",
+    "CANVAS_CLIENT_ID",
+    "CANVAS_CLIENT_SECRET",
+}
+
+
 def config_values(env_file):
     values = {}
     if env_file and Path(env_file).is_file():
         for line in Path(env_file).read_text(encoding="utf-8-sig").splitlines():
             key, sep, val = line.strip().removeprefix("export ").partition("=")
-            if sep and key.strip() in {
-                "API_BASE_URL",
-                "API_key",
-                "API_KEY",
-                "CANVAS_HELPER_PAIR_TOKEN",
-            }:
+            if sep and key.strip() in CONFIG_KEYS:
                 values[key.strip()] = val.strip().strip("\"'")
-    values.update(
-        {
-            k: os.environ[k]
-            for k in ("API_BASE_URL", "API_key", "API_KEY", "CANVAS_HELPER_PAIR_TOKEN")
-            if k in os.environ
-        }
-    )
+    values.update({k: os.environ[k] for k in CONFIG_KEYS if k in os.environ})
     return values
 
 

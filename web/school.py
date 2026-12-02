@@ -1,5 +1,6 @@
 """Student-scoped Canvas and SJTU recording API calls for the browser and desktop."""
 import http.cookiejar
+from http.cookies import SimpleCookie, CookieError
 import http.client
 import ipaddress
 import json
@@ -89,7 +90,10 @@ def limited(resp, limit):
 def read_json(resp):
     check(resp)
     try:
-        return json.loads(limited(resp, MAX_JSON))
+        raw = limited(resp, MAX_JSON).lstrip()
+        return json.loads(raw.removeprefix(b"while(1);"))
+    except (OSError, http.client.HTTPException) as exc:
+        raise SchoolError("学校连接中断，请稍后重试") from exc
     except (UnicodeError, json.JSONDecodeError) as exc:
         raise SchoolError("学校未返回有效数据") from exc
 
@@ -104,18 +108,62 @@ def public_api_path(path):
 
 
 class Canvas:
-    def __init__(self, token):
+    def __init__(self, token="", *, cookie="", timeout=35):
         self.token = token
+        self.cookie = cookie
+        self._current_cookie = cookie
+        self._auth_lock = threading.RLock()
         self.client = opener()
+        self.timeout = timeout
+
+    @property
+    def credential(self):
+        return self.cookie or self.token
+
+    def headers(self, writing=False):
+        if not self.cookie:
+            return {"Authorization": "Bearer " + self.token} if self.token else {}
+        headers = {"Cookie": self._current_cookie, "X-Requested-With": "XMLHttpRequest"}
+        if writing:
+            pairs = dict(v.strip().split("=",1) for v in headers["Cookie"].split(";") if "=" in v)
+            csrf = url.unquote(pairs.get("_csrf_token", ""))
+            if not csrf or not csrf.isascii() or any(ord(c)<32 or ord(c)>126 for c in csrf):
+                raise SchoolError("Canvas 会话已更新，请重新登录 jAccount 后提交。")
+            headers.update({"X-CSRF-Token":csrf, "Origin":CANVAS, "Referer":CANVAS + "/"})
+        return headers
+
+    def receive_session(self, sent, response):
+        if not self.cookie or not sent.get("Cookie"):
+            return
+        with self._auth_lock:
+            if sent["Cookie"] != self._current_cookie:
+                return
+            pairs = dict(v.strip().split("=",1) for v in self._current_cookie.split(";") if "=" in v)
+            for raw in response.headers.get_all("Set-Cookie", []):
+                parsed=SimpleCookie()
+                try: parsed.load(raw)
+                except CookieError: continue
+                for key,m in parsed.items():
+                    if key not in pairs and key not in ("_csrf_token","_normandy_session","_legacy_normandy_session","canvas_session"): continue
+                    if m["domain"].lstrip(".").lower() not in ("","oc.sjtu.edu.cn") or m["path"] not in ("","/"): continue
+                    if m["max-age"]=="0" or not m.value: pairs.pop(key,None)
+                    else:pairs[key]=m.coded_value
+            self._current_cookie="; ".join(f"{k}={v}" for k,v in pairs.items())
 
     def request(self, address, data=None):
         p = https_url(address, {"oc.sjtu.edu.cn"})
         if not p.path.startswith("/api/v1/") or ".." in url.unquote(p.path).split("/"):
             raise SchoolError("无效的 Canvas API 地址")
-        headers = {"Authorization": "Bearer " + self.token, "Accept": "application/json"}
+        headers = {**self.headers(data is not None), "Accept": "application/json"}
         if data is not None:
             headers["Content-Type"] = "application/json"
-        return call_http(self.client, address, method="POST" if data is not None else "GET", body=json.dumps(data).encode() if data is not None else None, headers=headers)
+        response = call_http(
+            self.client, address, method="POST" if data is not None else "GET",
+            body=json.dumps(data).encode() if data is not None else None,
+            headers=headers, timeout=self.timeout,
+        )
+        self.receive_session(headers,response)
+        return response
 
     def get(self, path, many=False):
         address = API + path
@@ -153,12 +201,13 @@ class Canvas:
             p = https_url(address)
             headers = {}
             if p.hostname == "oc.sjtu.edu.cn" and authorize:
-                headers["Authorization"] = "Bearer " + self.token
+                headers.update(self.headers())
             if byte_range:
                 if not re.fullmatch(r"bytes=(?:\d+-\d*|-\d+)", byte_range):
                     raise SchoolError("无效的文件范围")
                 headers["Range"] = byte_range
             resp = call_http(self.client, address, headers=headers)
+            if p.hostname=="oc.sjtu.edu.cn":self.receive_session(headers,resp)
             if resp.status in (301, 302, 303, 307, 308):
                 with resp:
                     address = url.urljoin(address, resp.headers["Location"])
@@ -185,30 +234,36 @@ class Canvas:
         ids = []
         for entry in files:
             ticket = self.post(prefix + "/submissions/self/files", {k: entry[k] for k in ("name", "size", "content_type")})
-            target = ticket["upload_url"]
-            https_url(target)
-            boundary = "canvas-" + secrets.token_hex(16)
-            def quoted(s):
-                return str(s).replace("\r", "_").replace("\n", "_").replace('"', "_").replace("\\", "_")
-            with tempfile.TemporaryFile() as payload:
-                for k, v in ticket["upload_params"].items():
-                    payload.write(f'--{boundary}\r\nContent-Disposition: form-data; name="{quoted(k)}"\r\n\r\n{v}\r\n'.encode())
-                payload.write(f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{quoted(entry["name"])}"\r\nContent-Type: {quoted(entry["content_type"])}\r\n\r\n'.encode())
-                with open(entry["path"], "rb") as original:
-                    while chunk := original.read(64 * 1024):
-                        payload.write(chunk)
-                payload.write(f"\r\n--{boundary}--\r\n".encode())
-                size = payload.tell()
-                payload.seek(0)
-                with call_http(self.client, target, method="POST", body=payload, headers={"Content-Type": "multipart/form-data; boundary=" + boundary, "Content-Length": str(size)}, timeout=120) as resp:
-                    location = resp.headers.get("Location")
-                    if location and resp.status in (201, 301, 302, 303, 307, 308):
-                        with self.download(url.urljoin(target, location)) as confirm:
-                            fid = read_json(confirm)["id"]
-                    else:
-                        fid = read_json(resp)["id"]
-                ids.append(identifier(fid))
+            result = self.upload_entry(entry, ticket)
+            if "confirm" in result:
+                with self.download(result["confirm"]) as confirm:
+                    fid = read_json(confirm)["id"]
+            else:
+                fid = result["id"]
+            ids.append(identifier(fid))
         return self.post(prefix + "/submissions", {"submission": {"submission_type": "online_upload", "file_ids": ids}})
+
+    def upload_entry(self, entry, ticket):
+        target = ticket["upload_url"]
+        https_url(target)
+        boundary = "canvas-" + secrets.token_hex(16)
+        def quoted(s):
+            return str(s).replace("\r", "_").replace("\n", "_").replace('"', "_").replace("\\", "_")
+        with tempfile.TemporaryFile() as payload:
+            for k, v in ticket["upload_params"].items():
+                payload.write(f'--{boundary}\r\nContent-Disposition: form-data; name="{quoted(k)}"\r\n\r\n{v}\r\n'.encode())
+            payload.write(f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{quoted(entry["name"])}"\r\nContent-Type: {quoted(entry["content_type"])}\r\n\r\n'.encode())
+            with open(entry["path"], "rb") as original:
+                while chunk := original.read(64 * 1024):
+                    payload.write(chunk)
+            payload.write(f"\r\n--{boundary}--\r\n".encode())
+            size = payload.tell()
+            payload.seek(0)
+            with call_http(self.client, target, method="POST", body=payload, headers={"Content-Type": "multipart/form-data; boundary=" + boundary, "Content-Length": str(size)}, timeout=120) as resp:
+                location = resp.headers.get("Location")
+                if location and resp.status in (201, 301, 302, 303, 307, 308):
+                    return {"confirm": url.urljoin(target, location)}
+                return {"id": identifier(read_json(resp)["id"])}
 
 
 class LaunchForm(HTMLParser):
@@ -234,7 +289,11 @@ class LaunchForm(HTMLParser):
 
 class Recording:
     def __init__(self, canvas, course, tool):
-        launch = canvas.get(f"courses/{course}/external_tools/sessionless_launch?id={tool}&launch_type=course_navigation")["url"]
+        self.canvas = canvas
+        if getattr(canvas,"cookie",""):
+            launch = f"{CANVAS}/courses/{identifier(course)}/external_tools/{identifier(tool)}"
+        else:
+            launch = canvas.get(f"courses/{course}/external_tools/sessionless_launch?id={tool}&launch_type=course_navigation")["url"]
         self.client = opener(http.cookiejar.CookieJar())
         self.jwt = self.authorize(launch)
         self.teaching = (self.data("lms/launch-context").get("canvasRecord") or {}).get("teachingClassId")
@@ -250,7 +309,9 @@ class Recording:
                 token = url.parse_qs(p.fragment.split("?", 1)[1]).get("jwt_token")
                 if token:
                     return token[0]
-            with call_http(self.client, address, method="POST" if body else "GET", body=body) as resp:
+            source = getattr(self, "canvas", None)
+            headers = source.headers() if source and getattr(source,"cookie","") and p.hostname == "oc.sjtu.edu.cn" else {}
+            with call_http(self.client, address, method="POST" if body else "GET", body=body, headers=headers) as resp:
                 if resp.status in (301,302,303,307,308):
                     address = url.urljoin(address, resp.headers["Location"])
                     if resp.status not in (307, 308):
@@ -329,7 +390,9 @@ class SchoolSession:
         with self.lock:
             for f in getattr(self, "files", {}).values():
                 Path(f["path"]).unlink(missing_ok=True)
-            self.token = self.user = ""
+            self.token = self.user = self.canvas_cookie = self.web_identity = ""
+            self.web_tickets, self.web_recordings, self.web_media = {}, {}, {}
+            self.canvas_client = None
             self.connected = False
             self.files, self.recordings, self.media, self.file_cache = {}, {}, {}, {}
             self.theme, self.remind = "system", False
@@ -338,12 +401,17 @@ class SchoolSession:
         self.reset()
 
     def state(self):
-        return dict(user=self.user, connected=self.connected, hasSaved=bool(self.token), theme=self.theme, remind=self.remind)
+        return dict(user=self.user, connected=self.connected, hasSaved=bool(self.token or self.canvas_cookie), theme=self.theme, remind=self.remind)
 
     def canvas(self):
-        if not self.token or not self.connected:
+        if not (self.token or self.canvas_cookie) or not self.connected:
             raise SchoolError("请先连接 Canvas")
-        return Canvas(self.token)
+        if not self.canvas_cookie:
+            return Canvas(self.token)
+        with self.lock:
+            if self.canvas_client is None or self.canvas_client.cookie!=self.canvas_cookie:
+                self.canvas_client=Canvas(cookie=self.canvas_cookie)
+            return self.canvas_client
 
     def file(self, canvas, fid):
         # One PDF or video can issue many Range requests. Keep its school ticket briefly.
@@ -351,13 +419,13 @@ class SchoolSession:
         now = time.monotonic()
         with self.lock:
             hit = self.file_cache.get(key)
-            if self.token != canvas.token:
+            if (self.canvas_cookie or self.token) != canvas.credential:
                 raise SchoolError("账号已切换")
             if hit and now < hit[0]:
                 return hit[1]
         result = canvas.file(key)
         with self.lock:
-            if self.token != canvas.token:
+            if (self.canvas_cookie or self.token) != canvas.credential:
                 raise SchoolError("账号已切换")
             self.file_cache = {k:v for k,v in self.file_cache.items() if v[0] > now}
             if len(self.file_cache) >= 100:
@@ -380,6 +448,8 @@ def handle(handler, session, op, args):
             user = str(Canvas(token).get("users/self/profile")["id"])
             if session.user and user != session.user:
                 raise SchoolError("请先移除已保存账号")
+            if session.web_identity or session.canvas_cookie:
+                session.reset()
             session.user, session.token, session.connected = user, token, True
             return session.state()
     if op == "logout":
@@ -413,21 +483,21 @@ def handle(handler, session, op, args):
     if op in ("recordings", "playRecording"):
         course, tool = (identifier(args[k]) for k in ("course","tool"))
         key = (course, tool)
-        owner = session.token
+        owner = canvas.credential
         recording = session.recordings.get(key)
         fresh = recording and time.monotonic()-recording.created < 600
         if not fresh or op == "recordings":
             recording = Recording(canvas, course, tool)
             lessons = recording.lessons()
             with session.lock:
-                if session.token != owner:
+                if (session.canvas_cookie or session.token) != owner:
                     raise SchoolError("账号已切换")
                 session.recordings[key] = recording
             if op == "recordings":
                 return lessons
         tracks, download = recording.tracks(identifier(args["recording"]))
         with session.lock:
-            if session.token != owner:
+            if (session.canvas_cookie or session.token) != owner:
                 raise SchoolError("账号已切换")
             now = time.monotonic()
             session.media = {k:m for k,m in session.media.items() if m[3] > now}

@@ -10,6 +10,7 @@ import time
 
 from desktop.windows_store import Credentials
 from desktop.academic import Academic
+from desktop.sso import Login
 from web.ai import config_values
 from web.server import App, data_directory
 
@@ -20,7 +21,11 @@ def run():
     parser = argparse.ArgumentParser()
     parser.add_argument("--smoke-test", action="store_true")
     args = parser.parse_args()
-    scratch = tempfile.TemporaryDirectory() if args.smoke_test else None
+    scratch = (
+        tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        if args.smoke_test
+        else None
+    )
     directory = Path(scratch.name) if scratch else data_directory() / "desktop"
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     location = (
@@ -38,6 +43,8 @@ def run():
         store.write("ai", "")
     server = App(("127.0.0.1", port), directory, settings, desktop_store=store)
     server.desktop_academic = Academic(store)
+    server.desktop_sso = Login(server.desktop_academic)
+    server.auto_sso = not args.smoke_test
     try:
         port_file.write_text(str(server.server_port))
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -62,7 +69,7 @@ def run():
                 for unused in range(60):
                     try:
                         if window.evaluate_js(
-                            "!!document.querySelector('#tabs button') && typeof Device.invoke==='function' && !!window.CourseAssistant"
+                            "!!document.querySelector('#tabs button, [data-sso-login]') && typeof Device.invoke==='function' && !!window.CourseAssistant"
                         ):
                             passed.append(True)
                             break
