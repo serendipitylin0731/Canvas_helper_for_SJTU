@@ -17,7 +17,7 @@ import threading
 import time
 from urllib.parse import parse_qs, urlsplit
 
-from . import LOCAL_WEB_PORT, VERSION, school
+from . import VERSION, school
 from .oauth import CanvasOAuth
 from . import browser_school
 from .ai import Gateway, SCHOOL_API, ServiceError, config_values
@@ -32,7 +32,7 @@ WEB_FILES = {
     "school-export.js",
     "campus-export.js",
     "layout.css",
-    "device.css",
+    "direct-school.js",
     "portal-connector.js",
     "notify-worker.js",
     "mark.svg",
@@ -291,14 +291,20 @@ class Handler(BaseHTTPRequestHandler):
             raise ServiceError(404, "页面不存在。")
         if not target.is_file():
             raise ServiceError(404, "文件不存在。")
+        if path == "/office/index.html":
+            school.write_asset(self, target.read_bytes(), "text/html; charset=utf-8", policy=school.OFFICE_POLICY)
+            return
         mime = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
         if target.suffix in (".js", ".mjs"):
             mime = "text/javascript"
         self.reply(200, target.read_bytes(), mime)
 
-    def index(self):
+    def index(self, *, direct=False):
         page = (WEB / "index.html").read_text(encoding="utf-8")
         page = page.replace("<!-- client-downloads -->", "" if self.server.desktop_store else CLIENT_DOWNLOADS)
+        if direct:
+            page = page.replace("/web/portal-connector.js", "/web/direct-school.js")
+            page = page.replace("connect-src 'self'", "connect-src 'self' blob: https://oc.sjtu.edu.cn https://i.sjtu.edu.cn https://calendar.sjtu.edu.cn https://s3.jcloud.sjtu.edu.cn")
         if self.server.desktop_store:
             page = page.replace(
                 "</head>", '<meta name="canvas-desktop" content="1"></head>'
@@ -407,9 +413,10 @@ class Handler(BaseHTTPRequestHandler):
             raise ServiceError(403, "无效的服务地址。")
         if app.public and not app.oauth.configured and self.command in ("GET", "HEAD"):
             if path in ("/", "/index.html"):
-                page = (WEB / "device.html").read_text(encoding="utf-8")
-                page = page.replace("{{release}}", RELEASE_ASSET).replace("{{port}}", str(LOCAL_WEB_PORT))
-                self.reply(200, page.encode(), "text/html; charset=utf-8")
+                self.index(direct=True)
+                return
+            if path.startswith("/web/pdfjs/"):
+                school.pdf_asset(self, path.removeprefix("/web/pdfjs/"))
                 return
             if not path.startswith(("/api/", "/auth/")):
                 self.static(path)

@@ -265,3 +265,8 @@
 
 .web-workspace .task:has(>.score){grid-template-areas:"title score" "course due"}
 .web-workspace .task>.score{grid-area:score;justify-self:end}
+
+.web-workspace .school-connections { padding: 12px 18px; margin-bottom: 18px; }
+.school-connection { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; }
+.school-connection small { display: block; color: var(--quiet); }
+.school-connection a { flex-shrink: 0; }

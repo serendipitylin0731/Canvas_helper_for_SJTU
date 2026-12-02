@@ -1,6 +1,7 @@
 'use strict';
 (() => {
   const local = localStorage;
+  const direct = window.DirectSchool;
   let browserOwner='', submitting=false, oauthAvailable=false, localWindowSSO=false, authMode='';
   const isDesktop=!!document.querySelector('meta[name=canvas-desktop]');
   let account = '', connected = false, reminding = false, scanTimer, scanning=false;
@@ -194,6 +195,7 @@
     startScan();return result;
   }
   async function schoolOperation(op,args){
+    if(direct)return direct.perform(op,args);
     if(!browserOwner)return rpc(op,args);
     const owner=browserOwner,read=(kind,args)=>window.SchoolConnector.canvas(kind,args,owner);
     if(op==='api'||op==='coursePage')return read(op,args);
@@ -225,14 +227,25 @@
     return rpc(op,args);
   }
   async function operation(op,args) {
+    if(direct){
+      if(op==='state')return state(direct.state());
+      if(op==='checkSchools'){
+        const value=state(await direct.check(args.sources));startScan();return value;
+      }
+      if(op==='logout'){
+        for(const key of ['remind','notified'])local.removeItem(pref(account,key));
+        direct.logout();state(direct.state());clearTimeout(scanTimer);return true;
+      }
+      if(!['theme','remind','ready','web','file'].includes(op))return direct.perform(op,args);
+    }
     if(op==='resumeSSO'||op==='loginSSO')return connectSSO(op==='loginSSO');
     if(op==='state'){
       const value=state(await rpc(op,args));startScan();return value;
     }
-    if(op==='theme'){theme=args.value;local.setItem('canvas-web:theme',theme);return state(await rpc(op,args));}
+    if(op==='theme'){theme=args.value;local.setItem('canvas-web:theme',theme);return state(direct?direct.state():await rpc(op,args));}
     if(op==='remind'){
       const allowed=args.on && 'Notification' in window && await Notification.requestPermission()==='granted';
-      local.setItem(pref(account,'remind'),allowed?'1':'0');const result=state(await rpc(op,{on:allowed}));startScan();return result;
+      local.setItem(pref(account,'remind'),allowed?'1':'0');const result=state(direct?direct.state():await rpc(op,{on:allowed}));startScan();return result;
     }
     if(op==='logout'){
       const user=account;if(submitting)throw Error('作业正在提交');await rpc(op,args);browserOwner='';await window.SchoolConnector?.disconnect(user).catch(()=>{});for(const k of ['academic','remind','notified'])local.removeItem(pref(user,k));

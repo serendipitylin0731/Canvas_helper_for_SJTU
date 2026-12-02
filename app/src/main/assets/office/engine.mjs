@@ -1,5 +1,5 @@
-export async function openSource(name, width) {
-  const source = await fetch('./source', { cache: 'no-store' });
+export async function openSource(name, width, url='./source') {
+  const source = await fetch(url, { cache: 'no-store' });
   if (!source.ok) throw new Error('无法读取本地文件');
   const bytes = new Uint8Array(await source.arrayBuffer());
   if (/\.(pptx?|pptm|ppsx?|ppsm|potx?|potm)$/i.test(name)) {

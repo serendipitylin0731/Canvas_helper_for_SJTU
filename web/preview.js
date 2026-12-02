@@ -12,10 +12,11 @@
     ctx.drawImage(source,0,0,canvas.width,canvas.height);return canvas.toDataURL('image/jpeg',.78);
   }
   async function pdfPreview(host,url,name,cleanup,setContext,ready) {
-    const pdfjs=await import('/api/pdfjs/build/pdf.min.mjs');
+    const base=window.DirectSchool?'/web/pdfjs/':'/api/pdfjs/';
+    const pdfjs=await import(base+'build/pdf.min.mjs');
     if(!host.isConnected)return;
-    pdfjs.GlobalWorkerOptions.workerSrc='/api/pdfjs/build/pdf.worker.min.mjs';
-    const task=pdfjs.getDocument({url,cMapUrl:'/api/pdfjs/cmaps/',cMapPacked:true,standardFontDataUrl:'/api/pdfjs/standard_fonts/',wasmUrl:'/api/pdfjs/wasm/',isEvalSupported:false});
+    pdfjs.GlobalWorkerOptions.workerSrc=base+'build/pdf.worker.min.mjs';
+    const task=pdfjs.getDocument({url,cMapUrl:base+'cmaps/',cMapPacked:true,standardFontDataUrl:base+'standard_fonts/',wasmUrl:base+'wasm/',isEvalSupported:false});
     let stopped=false;cleanup.push(()=>{stopped=true;task.destroy();});
     const pdf=await task.promise;if(stopped)return;
     const pages=element('div','preview-pages');host.replaceChildren(pages);
@@ -191,9 +192,11 @@
     dialog.append(header,progress,host);document.body.append(dialog);dialog.addEventListener('close',finish,{once:true});dialog.showModal();
     try {
       const item=await resource;if(!dialog.open)return;
-      const name=item.name||title.textContent,source='/api/files/'+item.id;
+      const name=item.name||title.textContent;
+      const source=item.blob?URL.createObjectURL(item.blob):'/api/files/'+item.id;
+      if(item.blob)cleanup.push(()=>URL.revokeObjectURL(source));
       title.textContent=name;dialog.setAttribute('aria-label',name);
-      if(op==='file')header.append(link('下载原件',source+'?download=1',name));
+      if(op==='file')header.append(link('下载原件',item.blob?source:source+'?download=1',name));
       if(op==='coursePage'){const original=link('学校原页',args.url);original.target='_blank';original.rel='noopener noreferrer';header.append(original);}
       restore=window.coursePreviewChat?.({course:args.course,courseName:args.courseName,title:name,host:dialog,readContext:async(model)=>await getContext(model)});
       if(isRecording){recording(host,item,name,setContext,cleanup);const video=host.querySelector('video');if(video)waitFor(video,'loadedmetadata');else ready();return;}
@@ -202,7 +205,9 @@
       if(ext==='pdf'||mime==='application/pdf'){progress.textContent='正在打开 PDF…';await pdfPreview(host,source,name,cleanup,setContext,ready);return;}
       if(/^(doc[xm]?|dot[xm]?|ppt[xm]?|pps[xm]?|pot[xm]?|xls[xmb]?|xlt[xm]?|odt|ods|odp|rtf)$/.test(ext)){
         host.classList.add('office');const frame=element('iframe');frame.title=name;waitFor(frame,'load');
-        frame.src='/api/office/'+item.id+'/index.html?theme='+(document.documentElement.classList.contains('dark')?'dark':'light')+'#'+encodeURIComponent(name);
+        const theme=document.documentElement.classList.contains('dark')?'dark':'light';
+        frame.src=item.blob?'/office/index.html?theme='+theme+'#'+new URLSearchParams({name,blob:source}):
+          '/api/office/'+item.id+'/index.html?theme='+theme+'#'+encodeURIComponent(name);
         host.append(frame);setContext(async(model)=>{const viewer=frame.contentWindow;const value=await (viewer.officeChatAttachment?.(model)??viewer.officeChatContext?.());if(!value||!value.text&&!value.image)throw Error('请先等待文档载入，或选择一张幻灯片');return value;});return;
       }
       if(/^(png|jpe?g|gif|webp|avif|bmp)$/.test(ext)||/^image\/(?:png|jpeg|gif|webp|avif|bmp)$/.test(mime)){

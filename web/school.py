@@ -25,6 +25,7 @@ SERVICE = VIDEO + "/jy-application-resourcemanage/"
 ASSETS = Path(__file__).resolve().parents[1] / "app/src/main/assets/office"
 PDFJS = Path(__file__).resolve().parent / "vendor/pdfjs-5.4.624.zip"
 MAX_UPLOAD = 250 * 1024 * 1024
+OFFICE_POLICY = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; connect-src 'self' blob:; frame-src blob:; frame-ancestors 'self'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'"
 MAX_JSON = 32 * 1024 * 1024
 
 
@@ -552,17 +553,21 @@ def stream(h, resp, name, download=False):
                 pass
 
 
+def pdf_asset(handler, entry):
+    with zipfile.ZipFile(PDFJS) as archive:
+        try:
+            data = archive.read(entry)
+        except KeyError:
+            raise SchoolError("PDF 资源不存在") from None
+    write_asset(handler, data, mime_for(entry))
+
+
 def extra(h, session, method, path):
     path = url.urlsplit(path).path
     qs = url.parse_qs(url.urlsplit(h.path).query)
     if method in ("GET","HEAD") and path.startswith("/api/pdfjs/"):
         entry = path.removeprefix("/api/pdfjs/")
-        with zipfile.ZipFile(PDFJS) as z:
-            try:
-                data = z.read(entry)
-            except KeyError:
-                raise SchoolError("PDF 资源不存在") from None
-        write_asset(h, data, mime_for(entry))
+        pdf_asset(h, entry)
         return True
     office = re.fullmatch(r"/api/office/(\d+)/(.+)", path)
     file = re.fullmatch(r"/api/files/(\d+)", path)
@@ -573,8 +578,7 @@ def extra(h, session, method, path):
         p = (ASSETS / name).resolve()
         if not p.is_relative_to(ASSETS.resolve()) or not p.is_file():
             raise SchoolError("未找到预览组件")
-        policy = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; connect-src 'self' blob:; frame-src blob:; frame-ancestors 'self'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'"
-        write_asset(h,p.read_bytes(),mime_for(name),policy=policy)
+        write_asset(h,p.read_bytes(),mime_for(name),policy=OFFICE_POLICY)
         return True
     if method in ("GET","HEAD") and (office or file or media):
         canvas = session.canvas()

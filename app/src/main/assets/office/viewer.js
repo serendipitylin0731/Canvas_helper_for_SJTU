@@ -7,7 +7,11 @@
   const section = document.getElementById('section');
   const frame = document.getElementById('pages');
   const status = document.getElementById('status');
-  const name = decodeURIComponent(location.hash.slice(1));
+  const localFile = location.pathname === '/office/index.html' && location.hash.startsWith('#name=')
+    ? new URLSearchParams(location.hash.slice(1)) : null;
+  const name = localFile ? localFile.get('name') : decodeURIComponent(location.hash.slice(1));
+  const object = localFile?.get('blob');
+  const source = object?.startsWith('blob:' + location.origin + '/') ? object : './source';
   const width = Math.max(240, document.documentElement.clientWidth);
   let worker, local, frameUrl, chosen, startupTimer, usingLocal = false;
   const viewport = document.getElementById('viewport');
@@ -155,7 +159,7 @@
     if (worker) { worker.terminate(); worker = null; }
     try {
       const { openSource } = await import('./engine.mjs');
-      local = await openSource(name, width);
+      local = await openSource(name, width, source);
       list(local.choices);
     } catch (e) { failure(e.message); }
   }
@@ -175,7 +179,7 @@
       if (usingLocal) return;
       if (data.ready) {
         clearTimeout(startupTimer);
-        worker.postMessage({ operation: 'open', name, width });
+        worker.postMessage({ operation: 'open', name, width, source });
       } else if (data.choices) list(data.choices);
       else if (data.html) show(data.html, data.index);
       else if (data.opening && /fetch|network|load|wasm|resource/i.test(data.error)) fallBack();

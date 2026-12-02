@@ -9,7 +9,7 @@
 | 平台 | 打开方式 | 教务与提醒 |
 | --- | --- | --- |
 | Android 8.0 及以上 | 安装发布页的签名 APK，可直接覆盖更新 | 使用 jAccount，Canvas 和教务使用同一应用登录窗口；支持系统后台截止提醒 |
-| 网页 | Windows 解压 Web ZIP 并双击「启动本机网页版.cmd」；从源码运行见下方命令 | 网页顶部可直接下载 Android APK 和 Windows x64 客户端。桌面浏览器提供侧栏、并排首页、课程网格和周日程。截止提醒需授权通知并保持网页打开 |
+| 网页 | 直接访问部署好的 HTTPS 工作台，也可以自行运行 Web ZIP | 网页顶部可直接下载 Android APK 和 Windows x64 客户端。桌面浏览器提供侧栏、并排首页、课程网格和周日程。截止提醒需授权通知并保持网页打开 |
 | Windows 10/11 x64 | 双击 Windows x64 EXE，使用系统的 Microsoft Edge WebView2 运行时 | 复用本应用 WebView2 配置中的 jAccount 会话；需要验证时打开学校窗口。Windows DPAPI 保护可选的 AI 密钥和已验证的教务会话。截止提醒需保持应用运行并允许通知 |
 
 Windows 本机网页版包内自带运行程序。双击「启动本机网页版.cmd」会在默认浏览器打开 `http://127.0.0.1:13333/`。登录、课程和教务请求由本机直接发往学校，关闭本机服务窗口即可退出。
@@ -24,7 +24,9 @@ Windows 也可使用 `py -3 -m web.server`。默认地址为 `http://127.0.0.1:8
 
 **本机网页登录**　在 Windows x64 或带 Windows 互操作的 WSL 中，点击「用 jAccount 登录」会把学校官方认证窗口置于浏览器前方。再次点击登录会唤起已打开的认证窗口。完成认证后，窗口会隐藏，原网页显示「正在登录」，并在 Canvas 与教务连接后进入工作台。浏览器无需安装扩展。等待认证时可以切回学校窗口或取消登录。Windows 可直接运行 `Canvas-Helper-1.5.7-Windows-x64.exe --serve-web --port 13333`。配置了 GTK/WebKit 的 Linux 图形桌面也可以使用学校窗口。
 
-**托管网页**　学校已为应用开通 Canvas Developer Key 的站点，可在服务端设置 `CANVAS_CLIENT_ID`、`CANVAS_CLIENT_SECRET`，并登记 `https://站点域名/auth/canvas/callback` 为回调地址。点击登录后，当前浏览器标签页会跳转到 Canvas 官方 OAuth 授权页，经学校 jAccount 登录后自动回到应用。应用密钥仅存于服务器。该方式授予 Canvas 访问权限，远程网页的教务数据可使用学校官网导出后导入。未配置应用授权时，站点首页提供静态的本机网页版入口和客户端下载。学生可以在自己的设备上完成 jAccount 登录，不需要远程站点取得课程或教务权限。[Canvas 官方 OAuth 文档](https://developerdocs.instructure.com/services/canvas/oauth2/file.oauth)
+**托管网页**　默认部署的服务器提供完整的工作台和预览组件。打开页面后，浏览器分别向 Canvas 请求个人资料、向教学信息服务网查询当前学期课表。可读取哪个来源，页面就启用哪个来源。点击学校登录入口后，在学校标签页完成 jAccount 验证，返回工作台会重新检查。课程、作业、课表、成绩和文件的读取都从浏览器直接发往对应的学校服务。
+
+学校接口需要允许工作台的具体来源进行带凭证的跨域读取，浏览器也需要允许相应的学校会话 Cookie。登录学校官网后，校园网站依然可以限制其他来源读取数据。遇到这种情况，工作台显示对应来源的连接状态。已有学校 OAuth 配置的部署继续使用原有的授权流程。[浏览器跨域访问规则](https://developer.mozilla.org/zh-CN/docs/Web/HTTP/Guides/CORS)
 
 ## 课程 AI 助教
 
