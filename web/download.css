@@ -10,3 +10,6 @@ small { display: block; margin-top: 10px; color: #626262; }
   body { background: #141414; color: #fafafa; }
   small { color: #b5b5b5; }
 }
+
+.downloads { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.downloads small { color: inherit; opacity: .9; margin-top: 3px; font-weight: 400; }

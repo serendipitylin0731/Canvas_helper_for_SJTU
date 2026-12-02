@@ -37,7 +37,6 @@
   z-index: 3;
 }
 .workspace-brand-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
-.workspace-brand-row .rail-toggle { flex: none; width: 34px; height: 36px; border-radius: 9px; }
 .workspace-brand {
   display: flex;
   gap: 7px;
@@ -75,7 +74,7 @@
 }
 .web-workspace #tabs .tab-icon { padding: 0; background: transparent; }
 .web-workspace #tabs .active { background: var(--accent-bg); color: var(--accent); font-weight: 680; }
-.web-workspace #tabs [data-destination=settings] { margin-top: auto; }
+.web-workspace #tabs .rail-toggle { margin-top: auto; }
 .web-workspace #tabs button:hover:not(.active) { background: var(--paper); color: var(--ink); }
 .workspace-area { min-width: 0; }
 .web-workspace #top,
@@ -260,7 +259,12 @@
   .web-workspace .task .chip { justify-self: start; }
   .workspace-panel { padding: 13px; }
 }
-@media(min-width:721px){.web-workspace.rail-closed[data-view=workspace]{grid-template-columns:minmax(0,1fr)}.web-workspace.rail-closed .workspace-sidebar{display:none}}
+@media (min-width: 721px) {
+  .web-workspace.rail-closed[data-view=workspace] { --rail: 68px; }
+  .rail-closed .workspace-sidebar { padding-inline: 8px; }
+  .rail-closed .workspace-brand-row, .rail-closed #tabs button { justify-content: center; }
+  .rail-closed .workspace-brand span, .rail-closed #tabs button > span:not(.tab-icon) { display: none; }
+}
 @media(max-width:720px){.rail-toggle{display:none!important}}
 
 .web-workspace .task:has(>.score){grid-template-areas:"title score" "course due"}
@@ -270,3 +274,25 @@
 .school-connection { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; }
 .school-connection small { display: block; color: var(--quiet); }
 .school-connection a { flex-shrink: 0; }
+
+/* Native WebView2 hit-testing gives the existing toolbar Windows caption behavior. */
+.desktop-window .workspace-toolbar, .desktop-window .workspace-brand-row,
+.desktop-window .signin-drag, .desktop-window .web-preview > header { -webkit-app-region: drag; app-region: drag; }
+.desktop-window :is(button,a,input,select,.window-controls) { -webkit-app-region: no-drag; app-region: no-drag; }
+.window-controls {
+  position: fixed; z-index: 8; top: 0; right: 0; display: flex;
+  color: var(--ink); background: var(--surface); border-bottom-left-radius: 7px;
+}
+.window-controls button { display: grid; place-items: center; width: 42px; height: 32px; padding: 0; color: inherit; background: transparent; border: 0; border-radius: 0; }
+.window-controls svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.25; }
+.window-controls button:hover { background: var(--paper); }
+.window-controls [data-window-action=close]:hover { color: white; background: #c8161e; }
+.window-controls button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.desktop-window .signin-drag { display: none; }
+.desktop-window[data-view=signin] .signin-drag { display: block; position: fixed; inset: 0 126px auto 0; height: 32px; z-index: 3; }
+.desktop-window .web-preview > header > .window-controls { position: static; flex: none; }
+@media(min-width:721px) { .desktop-window[data-view=workspace] .workspace-toolbar { padding-right: 142px; } }
+@media(max-width:720px) {
+  .desktop-window .workspace-brand-row, .desktop-window .identity-campus { padding-right: 126px; }
+  .desktop-window[data-view=signin] > .window-controls { background: #202126; color: #fff; }
+}

@@ -13,6 +13,8 @@ import time
 import webbrowser
 
 from desktop.windows_store import Credentials
+from desktop.window_frame import WindowFrame
+from desktop.preferences import Preferences
 from desktop.academic import Academic
 from desktop.course_files import CourseFiles
 from desktop.sso import Login
@@ -36,6 +38,20 @@ def existing_local_workspace(port):
         return False
     finally:
         connection.close()
+
+
+def show_running_desktop(port):
+    if not port:
+        return False
+    conn = HTTPConnection("127.0.0.1", port, timeout=4)
+    try:
+        conn.request("POST", "/_desktop/show", b"", {"X-Canvas-Helper":"1"})
+        response = conn.getresponse()
+        return response.status == 200 and json.loads(response.read(512)) == {"shown":True}
+    except (OSError, HTTPException, ValueError):
+        return False
+    finally:
+        conn.close()
 
 
 def open_local_web():
@@ -103,7 +119,15 @@ def run():
     settings = config_values(config if config.is_file() else location / ".env")
     port_file = directory / "port"
     port = int(port_file.read_text()) if port_file.exists() else 0
+    if not scratch and show_running_desktop(port):
+        return 0
+    preferences = Preferences(directory)
+    if not scratch and getattr(sys, "frozen", False):
+        entry = preferences.startup_entry()
+        if entry and entry != preferences.launch_command():
+            preferences.set_startup(True)
     store = Credentials(directory)
+    store.remember_school(preferences.remember, current=False)
     if scratch:
         store.write("ai", "local-test")
         if store.read("ai") != "local-test":
@@ -118,6 +142,7 @@ def run():
         port_file.write_text(str(server.server_port))
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
+        webview.settings["DRAG_REGION_DIRECT_TARGET_ONLY"] = True
         webview.settings["ALLOW_DOWNLOADS"] = True
         webview.settings["ALLOW_FILE_URLS"] = False
         url = f"http://127.0.0.1:{server.server_port}/_desktop/{server.launch_code}"
@@ -128,8 +153,11 @@ def run():
             height=800,
             min_size=(480, 480),
             text_select=True,
+            frameless=True,
+            easy_drag=False,
             hidden=args.smoke_test,
         )
+        server.window_frame = WindowFrame(window, preferences, smoke=args.smoke_test)
         server.clear_browser_cookies = window.clear_cookies
         server.capture_page = lambda: capture_page(window)
         passed = []

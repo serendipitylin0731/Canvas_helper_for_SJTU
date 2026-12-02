@@ -27,6 +27,7 @@ ASSETS = ROOT / "app/src/main/assets"
 WEB = ROOT / "web"
 WEB_FILES = {
     "bridge.js",
+    "window-frame.js",
     "preview.js",
     "preview.css",
     "school-export.js",
@@ -125,6 +126,7 @@ class App(ThreadingHTTPServer):
         self.session_lock = threading.RLock()
         self.public = public.rstrip("/")
         self.downloads_only = False
+        self.window_frame = None
         self.course_files = None
         self.desktop_store = desktop_store
         self.desktop_academic = None
@@ -152,7 +154,7 @@ class App(ThreadingHTTPServer):
         now = time.monotonic()
         with self.session_lock:
             for key in [
-                k for k, s in self.sessions.items() if now - s.last_used > 12 * 3600
+                k for k, s in self.sessions.items() if not s.desktop_launched and now - s.last_used > 12 * 3600
             ]:
                 self.sessions.pop(key).close()
             if identifier in self.sessions:
@@ -317,6 +319,9 @@ class Handler(BaseHTTPRequestHandler):
             page = page.replace(
                 "</head>", '<meta name="canvas-desktop" content="1"></head>'
             )
+        if self.server.window_frame:
+            app_script = '<script defer src="/app.js"></script>'
+            page = page.replace(app_script, '<script defer src="/web/window-frame.js"></script>' + app_script)
         self.reply(200, page.encode(), "text/html; charset=utf-8")
 
     def sso_state(self, session, state=None):
@@ -421,11 +426,9 @@ class Handler(BaseHTTPRequestHandler):
             raise ServiceError(403, "无效的服务地址。")
         if app.downloads_only:
             if self.command in ("GET", "HEAD") and path in ("/", "/index.html"):
-                android = "android" in self.headers.get("User-Agent", "").lower()
                 page = (WEB / "download.html").read_text(encoding="utf-8")
-                page = page.replace("{{platform}}", "Android" if android else "Windows x64")
-                page = page.replace("{{asset}}", ANDROID_ASSET if android else WINDOWS_ASSET)
-                page = page.replace("{{version}}", ANDROID_VERSION if android else VERSION)
+                page = page.replace("{{windows}}", WINDOWS_ASSET).replace("{{windows-version}}", VERSION)
+                page = page.replace("{{android}}", ANDROID_ASSET).replace("{{android-version}}", ANDROID_VERSION)
                 self.reply(200, page.encode(), "text/html; charset=utf-8")
                 return
             if self.command in ("GET", "HEAD") and path in ("/web/download.css", "/web/mark.svg"):
@@ -469,6 +472,10 @@ class Handler(BaseHTTPRequestHandler):
         ):
             self.oauth_callback()
             return
+        if path == "/_desktop/show" and self.command == "POST" and app.desktop_store and app.window_frame:
+            app.window_frame.command("show")
+            self.reply_json(200, {"shown":True})
+            return
         session = self.get_session()
         if self.command in ("GET", "HEAD"):
             if path.startswith("/_desktop/") and app.desktop_store:
@@ -510,7 +517,20 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/api/device/") and self.command == "POST":
             op = path.removeprefix("/api/device/")
             args = self.read_json(10*1024*1024 if op=="aiChat" else MAX_BODY)
-            if op in ("resumeSSO", "loginSSO"):
+            if op == "windowFrame" and app.window_frame and session.desktop_launched:
+                result = app.window_frame.command(args.get("action"))
+            elif op == "desktopPreferences" and app.window_frame and session.desktop_launched:
+                prefs = app.window_frame.preferences
+                if "name" in args:
+                    try:
+                        result = prefs.change(args["name"], args.get("value"))
+                        if args["name"] == "rememberLogin":
+                            app.desktop_store.remember_school(result["rememberLogin"])
+                    except OSError as error:
+                        raise ServiceError(500, "Windows 未能保存桌面设置。") from error
+                else:
+                    result = prefs.values()
+            elif op in ("resumeSSO", "loginSSO"):
                 result = self.sso(session, op == "loginSSO")
             elif app.local_window and op in ("focusLocalSSO", "cancelLocalSSO"):
                 if op == "focusLocalSSO":

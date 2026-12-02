@@ -272,30 +272,31 @@ function ask(title,body,yes){
     d.addEventListener('close',()=>resolve(chosen),{once:true});d.showModal();
   });
 }
+function railToggle(){
+  const toggle=button('',()=>{
+    const closed=!document.body.classList.contains('rail-closed');
+    setRail(closed);
+    try{localStorage.setItem('canvas-helper:rail',closed?'closed':'open');}catch(_){}
+  },'rail-toggle');
+  toggle.setAttribute('aria-controls','workspace-rail');
+  function setRail(closed){
+    document.body.classList.toggle('rail-closed',closed);
+    const label=closed?'展开侧栏':'收起侧栏';
+    toggle.title=label;toggle.setAttribute('aria-label',label);toggle.setAttribute('aria-expanded',String(!closed));
+    const glyph=el('span','tab-icon');glyph.append(icon(closed?'sidebarOpen':'sidebar'));
+    toggle.replaceChildren(glyph,el('span','',label));
+  }
+  let closed=false;
+  try{closed=localStorage.getItem('canvas-helper:rail')==='closed';}catch(_){}
+  setRail(closed);return toggle;
+}
 function workspaceHeader(route){
   const guest=!state.connected&&!state.browserDirect;
   document.body.dataset.view=guest?'signin':'workspace';
-  const brandRow=document.querySelector('.workspace-brand-row');
-  brandRow.querySelector('.rail-toggle')?.remove();
   if(guest){
     if(stack.length>1)topBar.append(button('返回登录',()=>window.back(),'back'));
     return;
   }
-  const toggle=button('',()=>{
-    const closed=!document.body.classList.contains('rail-closed');
-    setRail(closed);toggle.focus({preventScroll:true});
-    try{localStorage.setItem('canvas-helper:rail',closed?'closed':'open');}catch(_){}
-  },'icon-btn rail-toggle');
-  toggle.setAttribute('aria-controls','workspace-rail');
-  function setRail(closed){
-    document.body.classList.toggle('rail-closed',closed);toggle.setAttribute('aria-expanded',String(!closed));
-    toggle.setAttribute('aria-label',closed?'展开侧栏':'收起侧栏');toggle.title=toggle.getAttribute('aria-label');
-    toggle.replaceChildren(icon(closed?'sidebarOpen':'sidebar'));
-    if(closed)topBar.prepend(toggle);else brandRow.append(toggle);
-  }
-  let closed=document.body.classList.contains('rail-closed');
-  try{closed=localStorage.getItem('canvas-helper:rail')==='closed';}catch(_){}
-  setRail(closed);
   const trail=el('div','workspace-path');
   const parent=stack[0].page;
   const primary=tabs.find(([key])=>key===parent)?.[1]||'设置';
@@ -317,7 +318,11 @@ function render(){
   else if(stack.length>1){const b=button('',()=>window.back(),'back');b.append(icon('back'),el('span','','返回'));topBar.append(b);}
   else {const brand=el('div','brand'),mark=el('span','brand-mark');mark.append(icon('book'));brand.append(mark,el('span','','Canvas Helper'));topBar.append(brand);}
   if(!state.connected&&!state.browserDirect){
-    schoolLoginPage();
+    if(window.DesktopWindow&&r.page==='settings')settings();
+    else {
+      schoolLoginPage();
+      if(window.DesktopWindow)main.append(button('桌面设置',()=>go('settings'),'text-btn'));
+    }
     updateAssistant(r);return;
   }
   if(state.connected||academicActive||state.browserDirect){
@@ -330,7 +335,10 @@ function render(){
   const destinations=webWorkspace&&(state.connected||state.browserDirect)?[...tabs,['settings','设置','settings']]:tabs;
   for(const [key,label,symbol] of destinations){
     const b=button('',()=>root(key),'');const on=stack[0].page===key;b.classList.toggle('active',on);if(on)b.setAttribute('aria-current','page');
-    if(webWorkspace)b.dataset.destination=key;
+    if(webWorkspace){
+      if(key==='settings')nav.append(railToggle());
+      b.dataset.destination=key;b.title=label;b.setAttribute('aria-label',label);
+    }
     const span=el('span','tab-icon');span.append(icon(symbol));b.append(span,el('span','',label));nav.append(b);
   }
   const views={home,courses:courseList,course:coursePage,assignment:assignmentPage,schedule,grades,settings,lesson:lessonPage,share:sharePage,anchors:anchorPage};
@@ -1569,6 +1577,7 @@ function settings(){
   const sw=button('',async()=>{
     apply(await call('remind',{on:!state.remind}));render();if(!state.notifications)toast('请在系统设置中允许 Canvas Helper 发送通知');
   },'switch');sw.setAttribute('role','switch');sw.setAttribute('aria-label','截止提醒');sw.setAttribute('aria-checked',String(state.remind));sw.append(el('span'));line.append(txt,sw);if(state.connected)box.append(line);
+  window.DesktopWindow?.settings(box);
   if(!state.browserDirect){section(main,'课程 AI 助教');window.CourseAssistant?.settings(main,call);}
   if(state.user){section(main,'账号');main.append(button('退出并清除本机数据',forgetAccount));}
 }

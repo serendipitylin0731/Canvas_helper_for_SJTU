@@ -159,13 +159,14 @@ class ServerTests(unittest.TestCase):
             401,
         )
 
-    def test_downloads_page_has_one_platform_link_and_no_session(self):
+    def test_downloads_page_offers_both_platforms_and_no_session(self):
         self.app.downloads_only = True
-        for agent, suffix in (("Windows", "-Windows-x64.exe"), ("Android", ".apk")):
+        for agent in ("Windows", "Android"):
             status, headers, body = self.request("GET", "/", headers={"User-Agent":agent})
             self.assertEqual(status, 200)
-            self.assertEqual(body.count(b"<a "), 1)
-            self.assertIn(suffix.encode()+b'" download', body)
+            self.assertEqual(body.count(b"<a "), 2)
+            self.assertIn(b'.apk" download', body)
+            self.assertIn(b'-Windows-x64.exe" download', body)
             self.assertNotIn(b"<script", body)
             self.assertNotIn("Set-Cookie", headers)
         self.assertEqual(self.request("GET", "/app.js")[0], 404)
