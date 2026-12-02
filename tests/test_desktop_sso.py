@@ -239,15 +239,19 @@ class DesktopLoginTests(TestCase):
         self.assertEqual(self.store.read("owner"), "27")
         self.assertEqual(self.store.read("academic"), "service=portal")
 
-    def test_user_closing_either_stage_aborts_without_saving(self):
-        for phase in ("canvas-idp", "portal-idp"):
-            with self.subTest(phase=phase):
-                self.browser.signed_in = False
-                self.browser.cancel_at = phase
-                self.assertFalse(self.login.link(self.session, True))
-                self.assertFalse(self.session.school.connected)
-                self.assertEqual(self.session.school.canvas_cookie, "")
-                self.assertFalse(self.store)
+    def test_closing_before_canvas_authentication_aborts_without_saving(self):
+        self.browser.cancel_at = "canvas-idp"
+        self.assertFalse(self.login.link(self.session, True))
+        self.assertFalse(self.session.school.connected)
+        self.assertEqual(self.session.school.canvas_cookie, "")
+        self.assertFalse(self.store)
+
+    def test_closing_during_teaching_setup_keeps_verified_canvas_login(self):
+        self.browser.cancel_at = "portal-idp"
+        self.assertTrue(self.login.link(self.session, True))
+        self.assertTrue(self.session.school.connected)
+        self.assertEqual(self.session.school.canvas_cookie, "service=canvas")
+        self.assertEqual(self.store.read("academic"), "")
 
     def test_teaching_outage_keeps_verified_canvas_without_reusing_a_teaching_identity(self):
         self.browser.signed_in = True

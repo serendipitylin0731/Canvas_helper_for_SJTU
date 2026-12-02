@@ -34,6 +34,9 @@ class SchoolWindowTests(TestCase):
         p = patch.object(web_host.Login, "link", autospec=True, side_effect=sign)
         self.sign = p.start()
         self.addCleanup(p.stop)
+        canvas = patch.object(web_host.school.Canvas, "get", side_effect=web_host.school.SchoolError("expired"))
+        canvas.start()
+        self.addCleanup(canvas.stop)
 
     def test_first_click_opens_window_and_only_same_browser_can_silently_resume(self):
         self.assertFalse(self.host.link(self.first, False))
@@ -46,8 +49,51 @@ class SchoolWindowTests(TestCase):
             self.host.academic(self.second, "scores", {})
         with patch.object(web_host.school.Canvas, "get", return_value={"id": 24}):
             self.assertTrue(self.host.link(self.first, False))
+            self.assertTrue(self.host.link(self.first, True))
         self.sign.assert_called_once()
         self.control.clear_cookies.assert_called_once()
+
+    def test_same_browser_tabs_share_pending_school_login(self):
+        entered, release = threading.Event(), threading.Event()
+        joined = threading.Barrier(3)
+        results = {}
+        wait = web_host.Future.result
+
+        def authenticate(login, candidate, interactive, *, cancelled):
+            entered.set()
+            if not release.wait(3):
+                return False
+            candidate.school.user, candidate.school.canvas_cookie = "24", "service=24"
+            return True
+
+        def observe_wait(future):
+            joined.wait(timeout=2)
+            return wait(future, timeout=3)
+
+        def request(label, interactive):
+            results[label] = self.host.link(self.first, interactive)
+
+        self.sign.side_effect = authenticate
+        original = threading.Thread(target=request, args=("original", True))
+        duplicate = threading.Thread(target=request, args=("clicked again", True))
+        refreshed = threading.Thread(target=request, args=("refreshed", False))
+        original.start()
+        try:
+            self.assertTrue(entered.wait(2))
+            with patch.object(web_host.Future, "result", autospec=True, side_effect=observe_wait) as waiting:
+                duplicate.start()
+                refreshed.start()
+                joined.wait(timeout=2)
+                release.set()
+                duplicate.join(3)
+                refreshed.join(3)
+                self.assertEqual(waiting.call_count, 2)
+        finally:
+            release.set()
+            original.join(3)
+        self.assertEqual(results, {"original": True, "clicked again": True, "refreshed": True})
+        self.sign.assert_called_once()
+        self.assertEqual(self.first.school.user, "24")
 
     def test_new_browser_login_clears_before_open_and_revokes_previous_credentials(self):
         self.assertTrue(self.host.link(self.first, True))

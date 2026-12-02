@@ -208,7 +208,7 @@
     if (!isDesktop && !connector?.localOrigin && oauthAvailable) {
       const result=await serverSSO(interactive,true);startScan();return result;
     }
-    if(!isDesktop && connector?.localOrigin && await connector.supportsSSO()){
+    if(!isDesktop && authMode!=='localWindow' && connector?.localOrigin && await connector.supportsSSO()){
       const user=await connector.connectCanvas(interactive);
       if(!user){
         browserOwner='';
@@ -225,6 +225,9 @@
     }
     // The local service opens its own school sign-in window, just as the desktop app does.
     const result=await serverSSO(interactive,!isDesktop&&!localWindowSSO);
+    if(result.connected && result.authMode==='localWindow'){
+      try{local.setItem('canvas-helper:school-signed-in',crypto.randomUUID());}catch(_){}
+    }
     startScan();return result;
   }
   async function schoolOperation(op,args){

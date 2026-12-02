@@ -176,8 +176,6 @@ class Login:
                     window.load_url(CANVAS_ENTRY)
                 # After a verified Canvas login, a school outage must not strand the student.
 
-            if closed.is_set():
-                return False
         finally:
             if not closed.is_set():
                 try:
@@ -187,7 +185,7 @@ class Login:
         if profile is None:
             return False
         with self.guard:
-            if serial != self.serial:
+            if serial != self.serial or (cancelled is not None and cancelled.is_set()):
                 return False
             user = str(profile["id"])
             old_user = self.academic.store.read("owner") or session.school.user

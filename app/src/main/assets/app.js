@@ -109,6 +109,9 @@ window.addEventListener?.('storage',e=>{
     loginGeneration++;restoring=false;signingIn=false;loginError='';
     apply({...state,connected:false,user:''});root('home');
   }
+  if(e.key==='canvas-helper:school-signed-in' && e.newValue && state.platform==='web' && !state.connected && !signedOut()){
+    unifiedLogin(false);
+  }
 });
 let activityVisible=true;
 function updateMotion(){document.documentElement.classList.toggle('background-paused',!activityVisible||document.hidden);}

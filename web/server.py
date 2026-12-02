@@ -570,7 +570,7 @@ class Handler(BaseHTTPRequestHandler):
         except ServiceError as exc:
             self.retry = exc.retry
             self.reply_json(exc.status, {"error": str(exc)})
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
         except school.SchoolError as exc:
             self.reply_json(getattr(exc, "status", 400), {"error": str(exc)})

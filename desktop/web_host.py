@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 import threading
+from concurrent.futures import Future
 from importlib.util import find_spec
 from types import SimpleNamespace
 
@@ -51,6 +52,7 @@ class LocalWindow:
     def __init__(self, control):
         self.control = control
         self.binding = None
+        self.attempt = None
         self.guard = threading.Lock()
         self.windows = threading.Lock()
 
@@ -67,39 +69,67 @@ class LocalWindow:
         if self.windows.acquire(blocking=False):
             self._release_window()
 
-    def _release_window(self):
-        try:
-            with self.guard:
+    def _release_window(self, *, sign_in=False):
+        with self.guard:
+            try:
+                if sign_in:
+                    self.attempt = None
                 if self.binding is None:
                     self.control.clear_cookies()
-        finally:
-            self.windows.release()
+            finally:
+                self.windows.release()
 
     def link(self, session, interactive):
-        if not interactive and not self.owns(session):
-            return False
-        if not self.windows.acquire(blocking=False):
-            if not interactive:
-                return self.owns(session) and session.school.connected
-            raise ServiceError(409, "另一个学校登录窗口正在使用，请先完成或关闭它。")
-        record = None
-        try:
+        while True:
             with self.guard:
+                pending = self.attempt
                 record = self.binding
-                if record is None or record.session is not session:
-                    if not interactive:
-                        return False
-                    if record:
-                        record.revoke()
-                    self.binding = None
-                    self.control.clear_cookies()
-                    record = self.binding = Binding(session)
-                record.checking = True
-                record.generation += 1
+                same_browser = record is not None and record.session is session
+                if pending and pending[0] is session:
+                    _, was_interactive, result, record = pending
+                elif not interactive and not (same_browser and record.verified):
+                    return False
+                elif self.windows.acquire(blocking=False):
+                    try:
+                        if not same_browser:
+                            if record:
+                                record.revoke()
+                            self.binding = None
+                            self.control.clear_cookies()
+                            record = self.binding = Binding(session)
+                    except Exception:
+                        self.windows.release()
+                        raise
+                    record.checking = True
+                    record.generation += 1
+                    result = Future()
+                    self.attempt = (session, interactive, result, record)
+                    break
+                elif same_browser and record.verified:
+                    # A separate teaching window can stay open while the web app
+                    # resumes its already verified Canvas session.
+                    return session.school.connected
+                else:
+                    raise ServiceError(409, "另一个浏览器正在进行学校登录，请回到发起登录的页面。")
+            connected = result.result()
+            if connected or was_interactive or not interactive or record.cancelled.is_set():
+                return connected
+            # An explicit click may follow an unsuccessful background check.
+        try:
+            connected = self._connect(session, record, interactive)
+        except Exception as error:
+            result.set_exception(error)
+            raise
+        else:
+            result.set_result(connected)
+            return connected
+
+    def _connect(self, session, record, interactive):
+        try:
             # Stage the result so that a simultaneous logout cannot restore a cancelled identity.
             candidate = SimpleNamespace(school=school.SchoolSession(), personal=None)
             connected = False
-            if not interactive and session.school.canvas_cookie:
+            if session.school.canvas_cookie:
                 cookie = session.school.canvas_cookie
                 try:
                     profile = school.Canvas(cookie=cookie, timeout=6).get("users/self/profile")
@@ -114,8 +144,15 @@ class LocalWindow:
                 if self.binding is not record:
                     return False
                 if not connected:
-                    record.revoke()
-                    self.binding = None
+                    if interactive:
+                        record.revoke()
+                        self.binding = None
+                    else:
+                        with session.school.lock:
+                            if session.school.canvas_cookie:
+                                session.school.reset()
+                                session.personal = None
+                        record.verified = record.checking = False
                     return False
                 with session.school.lock:
                     previous = session.school.user or session.school.web_identity
@@ -132,12 +169,12 @@ class LocalWindow:
                 return True
         except Exception:
             with self.guard:
-                if record and self.binding is record:
+                if self.binding is record:
                     record.revoke()
                     self.binding = None
             raise
         finally:
-            self._release_window()
+            self._release_window(sign_in=True)
 
     def academic(self, session, op, args):
         opens_window = op == "academicLogin"
