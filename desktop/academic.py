@@ -125,6 +125,7 @@ class Academic:
 
     def sign_in(self):
         import webview
+        from .sso import present_login, scoped_cookie
 
         with self.lock:
             generation = self.epoch
@@ -136,9 +137,11 @@ class Academic:
             SITE + "/jaccountlogin",
             width=900,
             height=740,
+            on_top=True,
         )
         window.events.closed += closed.set
         try:
+            present_login(window)
             last_cookie = None
             last_try = 0
             for _ in range(300):
@@ -150,8 +153,6 @@ class Academic:
                 location = urlsplit(window.get_current_url() or "")
                 if location.scheme != "https" or location.netloc != "i.sjtu.edu.cn":
                     continue
-                from .sso import scoped_cookie
-
                 cookie = scoped_cookie(window, "i.sjtu.edu.cn")
                 if not cookie or (
                     last_cookie == cookie and time.monotonic() - last_try < 10

@@ -87,7 +87,7 @@ class SchoolWindowTests(TestCase):
                 self.assertFalse(self.host.focus(self.second))
                 self.assertTrue(self.host.focus(self.first))
                 focus.assert_called_once()
-            with patch.object(web_host.Future, "result", autospec=True, side_effect=observe_wait) as waiting:
+            with patch.object(self.host.binding.login, "focus", return_value=True) as focus, patch.object(web_host.Future, "result", autospec=True, side_effect=observe_wait) as waiting:
                 duplicate.start()
                 refreshed.start()
                 joined.wait(timeout=2)
@@ -95,6 +95,7 @@ class SchoolWindowTests(TestCase):
                 duplicate.join(3)
                 refreshed.join(3)
                 self.assertEqual(waiting.call_count, 2)
+                focus.assert_called_once()
         finally:
             release.set()
             original.join(3)

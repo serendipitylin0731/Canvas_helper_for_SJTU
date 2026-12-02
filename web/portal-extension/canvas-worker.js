@@ -39,6 +39,7 @@ async function startCanvas(tab,origin,interactive,windowId) {
   const tabOptions={url:CANVAS_ORIGIN+'/login/openid_connect',active:interactive,openerTabId:tab};
   if(Number.isInteger(windowId))tabOptions.windowId=windowId;
   const portal=await chrome.tabs.create(tabOptions);
+  if(interactive)await focus(portal.id);
   const flow=crypto.randomUUID(),expires=Date.now()+(interactive?300000:12000);
   await canvasSave(tab,{local:tab,portal:portal.id,origin,status:'pending',flow,expires,interactive,savedUser:saved});
   // A cached landing page may have injected its script before this binding was saved.

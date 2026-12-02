@@ -137,6 +137,8 @@ class LocalWindow:
                     return session.school.connected
                 else:
                     raise ServiceError(409, "另一个浏览器正在进行学校登录，请回到发起登录的页面。")
+            if interactive and was_interactive:
+                self.focus(session)
             connected = result.result()
             if connected or was_interactive or not interactive or record.cancelled.is_set():
                 return connected

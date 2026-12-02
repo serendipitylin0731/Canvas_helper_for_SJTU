@@ -12,7 +12,8 @@ function storage(){
 }
 function worker(){
   let receive,tab=10,officialUser='371';const tabs=new Map(),session=storage(),local=storage();
-  const chrome={storage:{session,local},windows:{update:async()=>{}},runtime:{id:'fixture',onMessage:{addListener:f=>receive=f}},
+  const focused=[];
+  const chrome={storage:{session,local},windows:{update:async(id,opts)=>{if(opts.focused)focused.push(id);}},runtime:{id:'fixture',onMessage:{addListener:f=>receive=f}},
     tabs:{onRemoved:{addListener(){}},create:async opts=>{const id=++tab;tabs.set(id,{id,windowId:2,...opts});return tabs.get(id);},
       update:async(id,opts)=>Object.assign(tabs.get(id)||{id,windowId:2},opts),get:async id=>tabs.get(id),remove:async id=>tabs.delete(id),
       sendMessage:async(id,msg)=>{if(msg.op==='canvasRead'){return msg.owner===officialUser?{value:msg.kind==='identity'?{user:officialUser}:['school-data']}:{error:'官方页面已切换账号'};}return false;}}};
@@ -20,7 +21,7 @@ function worker(){
   env.importScripts=name=>vm.runInContext(fs.readFileSync(path.join(ext,name),'utf8'),env);
   vm.runInContext(fs.readFileSync(path.join(ext,'worker.js'),'utf8'),env);
   const post=(tab,url,side,op,args)=>new Promise((resolve,reject)=>receive({side,op,...args},{id:'fixture',frameId:0,tab:{id:tab,windowId:7},url},r=>r.error?reject(Error(r.error)):resolve(r.value)));
-  return {tabs,session,local,post,helper:(op,owner='',args={},tab=1)=>post(tab,helper,'helper',op,{owner,args}),setUser:id=>officialUser=id};
+  return {tabs,session,local,focused,post,helper:(op,owner='',args={},tab=1)=>post(tab,helper,'helper',op,{owner,args}),setUser:id=>officialUser=id};
 }
 test('only approved loopback origins can use the page connector and school extension', async () => {
   const allowed = [8765, 13333].flatMap(port =>
@@ -65,8 +66,11 @@ test('local helper reuses approved Canvas identity and pairs the matching studen
   const ct=[...w.tabs.values()].find(t=>t.url===canvas+'login/openid_connect');assert.ok(ct?.active);
   assert.equal(ct.windowId,7);
   assert.equal(ct.openerTabId,1);
+  assert.deepEqual(w.focused,[7]);
   assert.equal((await w.helper('canvasBegin','',{interactive:false})).flow,grant.flow);
+  assert.deepEqual(w.focused,[7]);
   assert.equal((await w.helper('canvasBegin','',{interactive:true})).flow,grant.flow);
+  assert.deepEqual(w.focused,[7,7]);
   assert.equal(w.tabs.size,1);
   assert.equal((await w.post(ct.id,canvas,'canvas','pending',{})).flow,grant.flow);
   await assert.rejects(w.post(ct.id,'https://jaccount.sjtu.edu.cn/','canvas','grant',{flow:grant.flow,who:{user:'371',fingerprint:fp}}));

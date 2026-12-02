@@ -1,8 +1,9 @@
 """Complete official redirects inside this app's persistent WebView2 profile."""
 
+import sys
 import threading
 import time
-from concurrent.futures import Future
+from concurrent.futures import Future, TimeoutError as FutureTimeout
 from urllib.parse import urlsplit
 
 from web import school
@@ -11,6 +12,45 @@ from . import academic
 
 CANVAS_ENTRY = school.CANVAS + "/login/openid_connect"
 TEACHING_ENTRY = academic.SITE + "/jaccountlogin"
+
+
+def present_login(window):
+    """Keep a browser-launched Windows form visible until it receives foreground input."""
+    if sys.platform != "win32":
+        window.on_top = True
+        try:
+            window.restore()
+            window.show()
+        finally:
+            window.on_top = False
+        return
+
+    from ctypes import windll, wintypes
+    from System import Action
+    from System.Windows.Forms import FormWindowState
+
+    form = window.native
+    foreground = windll.user32.GetForegroundWindow
+    foreground.restype = wintypes.HWND
+
+    def release_if_active(sender, _event):
+        if foreground() == sender.Handle.ToInt64():
+            sender.TopMost = False
+
+    def present():
+        if not getattr(window, "_login_activation_handler", None):
+            window._login_activation_handler = release_if_active
+            form.Activated += release_if_active
+        form.TopMost = True
+        if form.WindowState == FormWindowState.Minimized:
+            form.WindowState = FormWindowState.Normal
+        form.Show()
+        form.Activate()
+        # Windows can deny keyboard focus to a window launched by a browser's HTTP request.
+        # Keep it above the browser in that case; the student's first activation releases it.
+        release_if_active(form, None)
+
+    form.Invoke(Action(present))
 
 
 def host(url):
@@ -88,12 +128,10 @@ class Login:
     def focus(self):
         with self.guard:
             window = self.active_window
-            if self.finishing:
+            if not window or self.finishing:
                 return False
-        if window:
-            window.restore()
-            window.show()
-        return window is not None
+            present_login(window)
+            return True
 
     def clear(self):
         with self.guard:
@@ -114,6 +152,8 @@ class Login:
             width=900,
             height=740,
             hidden=not interactive,
+            focus=interactive,
+            on_top=interactive,
         )
         closed = threading.Event()
         window.events.closed += closed.set
@@ -138,10 +178,10 @@ class Login:
                 if self.active_window is not window:
                     return
                 self.finishing = not show
-            if show:
-                window.show()
-            else:
-                window.hide()
+                if show:
+                    present_login(window)
+                else:
+                    window.hide()
 
         try:
             if interactive:
@@ -149,6 +189,7 @@ class Login:
                     if serial != self.serial:
                         return False
                     self.active_window = window
+                    present_login(window)
             while not closed.wait(0.25) and time.monotonic() < deadline:
                 with self.guard:
                     if serial != self.serial:
@@ -209,7 +250,7 @@ class Login:
                             raise
                         if profile is not None and err.status >= 500:
                             break
-                    except TimeoutError:
+                    except (TimeoutError, FutureTimeout):
                         if profile is not None:
                             break
                 if (

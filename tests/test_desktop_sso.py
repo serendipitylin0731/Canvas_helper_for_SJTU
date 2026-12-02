@@ -63,6 +63,7 @@ class Browser:
     def create_window(self, title, url, **options):
         if url != (school.CANVAS + "/" if options["hidden"] else sso.CANVAS_ENTRY):
             raise AssertionError("Unexpected initial school login URL")
+        assert options["on_top"] == options["focus"] == (not options["hidden"])
         w = Window(self, options['hidden'])
         self.windows.append(w)
         if not w.hidden:
@@ -99,6 +100,10 @@ class Window:
         self.navigations = []
         self.destroyed = False
         self.hidden_for_background = False
+        self.raised = 0
+
+    def restore(self):
+        assert self.on_top and not self.hidden
 
     def advance(self):
         if self.phase == self.browser.cancel_at:
@@ -146,6 +151,8 @@ class Window:
         self.hidden_for_background = True
 
     def show(self):
+        assert self.on_top and not self.hidden
+        self.raised += 1
         self.hidden_for_background = False
 
 
@@ -160,6 +167,8 @@ class DesktopLoginTests(TestCase):
         stack = ExitStack()
         self.addCleanup(stack.close)
         stack.enter_context(patch.dict(sys.modules, {"webview": self.browser}))
+        # The fixture supplies the portable WebView API. Native focus is covered separately.
+        stack.enter_context(patch.object(sso, "sys", SimpleNamespace(platform="linux")))
         stack.enter_context(patch.object(sso, "time", SimpleNamespace(monotonic=lambda: self.browser.now)))
         stack.enter_context(patch.object(sso, "threading", SimpleNamespace(Event=self.browser.event, Thread=threading.Thread)))
 
@@ -197,6 +206,7 @@ class DesktopLoginTests(TestCase):
         self.assertEqual(len(self.browser.windows), 1)
         w = self.browser.windows[0]
         self.assertTrue(w.hidden)
+        self.assertEqual(w.raised, 0)
         self.assertEqual(w.navigations, [sso.TEACHING_ENTRY])
         self.assertEqual(w.read_origins, [CANVAS, PORTAL])
         self.assertTrue(w.destroyed)
@@ -212,6 +222,8 @@ class DesktopLoginTests(TestCase):
         hidden, public = self.browser.windows
         self.assertTrue(hidden.hidden)
         self.assertFalse(public.hidden)
+        self.assertEqual(public.raised, 1)
+        self.assertFalse(public.on_top)
         self.assertEqual(public.navigations, [sso.CANVAS_ENTRY, sso.TEACHING_ENTRY])
         self.assertEqual(self.browser.checked, ["canvas", "portal"])
         self.assertNotIn(IDENTITY, hidden.read_origins + public.read_origins)
@@ -337,6 +349,34 @@ class DesktopLoginTests(TestCase):
                 w.location = url
                 self.assertEqual(sso.scoped_cookie(w, CANVAS), "")
         self.assertFalse(w.read_origins)
+
+
+class WindowsFocusTests(TestCase):
+    def test_login_stays_above_browser_until_windows_grants_foreground_focus(self):
+        foreground = MagicMock(return_value=11)
+        form = SimpleNamespace(
+            Handle=SimpleNamespace(ToInt64=lambda: 22), Activated=Signal(),
+            WindowState="minimized", Show=MagicMock(), Activate=MagicMock(),
+            Invoke=lambda action: action(), TopMost=False,
+        )
+        window = SimpleNamespace(native=form)
+        modules = {
+            "System": SimpleNamespace(Action=lambda fn: fn),
+            "System.Windows.Forms": SimpleNamespace(FormWindowState=SimpleNamespace(Minimized="minimized", Normal="normal")),
+        }
+        with patch.dict(sys.modules, modules), patch.object(sso, "sys", SimpleNamespace(platform="win32")), patch(
+            "ctypes.windll", SimpleNamespace(user32=SimpleNamespace(GetForegroundWindow=foreground)), create=True
+        ):
+            sso.present_login(window)
+            self.assertTrue(form.TopMost)
+            self.assertEqual(form.WindowState, "normal")
+            form.Activate.assert_called_once()
+            foreground.return_value = 22
+            form.Activated.listeners[0](form, None)
+            self.assertFalse(form.TopMost)
+            sso.present_login(window)
+            self.assertFalse(form.TopMost)
+            self.assertEqual(len(form.Activated.listeners), 1)
 
 
 class DesktopLogoutTests(TestCase):
