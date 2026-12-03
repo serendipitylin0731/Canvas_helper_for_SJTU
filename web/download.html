@@ -17,14 +17,22 @@
   <header class="mast">
     <div class="mast-inner">
       <a class="wordmark" href="#overview" aria-label="Canvas Helper 首页"><img src="/web/mark.svg" width="36" height="36" alt=""><span>Canvas Helper</span></a>
-      <nav class="top-links" aria-label="网站导航">
-        <a href="#overview" data-page="overview">概览</a>
-        <a href="#agenda" class="features-link">功能介绍</a>
-        <a href="#download" data-page="download">下载与联系</a>
-      </nav>
-      <span class="edition" aria-label="当前版本 {{windows-version}}">v{{windows-version}}</span>
+      <div class="mast-end">
+        <span class="edition" aria-label="当前版本 {{windows-version}}">v{{windows-version}}</span>
+        <a class="mast-download" href="#download">下载客户端</a>
+      </div>
     </div>
   </header>
+
+  <nav class="tour-rail" aria-label="介绍页目录">
+    <div class="steps">
+      <a href="#overview" data-page="overview" aria-label="概览"><span>概览</span></a>
+      <a href="#agenda" data-page="agenda" aria-label="日程与待办"><span>日程<span class="wide-label">与待办</span></span></a>
+      <a href="#library" data-page="library" aria-label="课程资料"><span><span class="wide-label">课程</span>资料</span></a>
+      <a href="#assistant" data-page="assistant" aria-label="课程 AI"><span>课程 AI</span></a>
+      <a href="#download" data-page="download" aria-label="下载与联系"><span>下载<span class="wide-label">与联系</span></span></a>
+    </div>
+  </nav>
 
   <main class="deck" data-deck aria-label="Canvas Helper 产品介绍">
     <section id="overview" class="slide overview" data-slide data-title="产品概览" aria-labelledby="overview-heading">
@@ -34,8 +42,8 @@
           <h1 id="overview-heading" lang="en"><span>Canvas</span> <span>Helper<i aria-hidden="true">.</i></span></h1>
           <p class="lead">用 jAccount 连接 Canvas 与教务。查看作业、安排日程，在课程资料旁随时向 AI 提问。</p>
           <div class="actions">
-            <a class="primary" href="#download"><span class="download-symbol" aria-hidden="true"></span>下载客户端</a>
-            <a class="text-action" href="#agenda">探索功能</a>
+            <a class="tour-cta primary" href="#download"><span class="download-symbol" aria-hidden="true"></span>下载客户端</a>
+            <a class="tour-cta browse" href="#agenda"><span class="scroll-symbol" aria-hidden="true"></span><span class="desktop-prompt">下滑查看介绍</span><span class="phone-prompt">左滑查看介绍</span></a>
           </div>
           <p class="platforms">Windows x64 <span aria-hidden="true">/</span> Android</p>
         </div>
@@ -53,98 +61,82 @@
     </section>
 
     <section id="agenda" class="slide feature-page agenda-page" data-slide data-title="日程与待办" aria-labelledby="agenda-heading">
-      <div class="spread">
-        <div class="copy feature-copy">
-          <p class="eyebrow">日程与待办</p>
-          <h2 id="agenda-heading">今天上什么课，<br>作业何时交<span class="endstop">。</span></h2>
-          <p class="lead">在同一条时间线上查看教务课表、交我办日程和自己的安排。首页按紧急程度列出待办，临近截止时提醒你。</p>
-          <dl class="details"><div><dt>三天内</dt><dd>倒计时显示天和小时</dd></div><div><dt>一天内</dt><dd>倒计时精确到分钟</dd></div></dl>
-        </div>
-        <figure class="feature-art art-agenda" role="img" aria-label="日程示例。周四上午有高等数学课，下午有读书会。近期待办显示高等数学第六次作业还剩 3 小时 20 分钟。">
-          <div class="art-scene" aria-hidden="true">
-            <div class="agenda-paper art-paper">
-              <div class="agenda-heading">
-                <strong>今日日程</strong>
-                <span>12.03 <i></i> 周四</span>
-              </div>
-              <div class="agenda-hours">
-                <div class="agenda-slot"><time>08:00</time><div class="agenda-entry"><b>高等数学</b><small>东上院 · 201</small></div></div>
-                <div class="agenda-slot"><time>10:00</time><div class="agenda-entry"><b>大学物理</b><small>东中院 · 302</small></div></div>
-                <div class="agenda-slot"><time>14:00</time><div class="agenda-entry agenda-social"><b>读书会</b><small>图书馆</small></div></div>
-              </div>
-            </div>
-            <div class="agenda-deadline art-paper">
-              <div class="deadline-kicker"><i class="art-clock"></i>近期待办</div>
-              <strong>高等数学 · 第 6 次作业</strong>
-              <div class="deadline-countdown">剩 <b>3</b> 小时 <b>20</b> 分钟</div>
+      <div class="spread agenda-spread">
+        <header class="agenda-intro">
+          <div>
+            <p class="chapter-label">日程与待办</p>
+            <h2 id="agenda-heading">今天上什么课，<br>作业何时交<span>。</span></h2>
+          </div>
+          <p class="chapter-summary">教务课表、交我办日程和自己的安排汇入同一天。作业按紧急程度排序，临近截止时提醒你。</p>
+        </header>
+        <figure class="day-sheet" role="img" aria-label="日程示例。12 月 3 日周四，上午高等数学和大学物理，下午读书会。高等数学第六次作业还有 3 小时 20 分钟截止。">
+          <div class="day-date" aria-hidden="true">
+            <span>12 月 · 周四</span><strong>03</strong>
+          </div>
+          <div class="day-events" aria-hidden="true">
+            <div class="day-scale"><span>08:00</span><span>10:00</span><span>12:00</span><span>14:00</span><span>16:00</span></div>
+            <div class="day-tracks">
+              <div class="day-block math"><time>08:00–09:40</time><b>高等数学</b><small>东上院 201</small></div>
+              <div class="day-block physics"><time>10:00–11:40</time><b>大学物理</b><small>东中院 302</small></div>
+              <div class="day-block reading"><time>14:00–15:30</time><b>读书会</b><small>图书馆</small></div>
             </div>
           </div>
+          <figcaption class="day-deadline" aria-hidden="true">
+            <span class="deadline-label"><i></i>近期待办</span><strong>高等数学 · 第 6 次作业</strong><span class="deadline-time">剩 <b>3</b> 小时 <b>20</b> 分钟</span>
+          </figcaption>
         </figure>
+        <dl class="time-formats">
+          <div><dt>三天内</dt><dd>显示剩余天数和小时</dd></div>
+          <div><dt>一天内</dt><dd>显示剩余小时和分钟</dd></div>
+        </dl>
       </div>
     </section>
 
     <section id="library" class="slide feature-page library-page" data-slide data-title="课程与资料" aria-labelledby="library-heading">
-      <div class="spread">
-        <div class="copy feature-copy">
-          <p class="eyebrow">课程与资料</p>
-          <h2 id="library-heading">打开课程，<br>接着读课件<span class="endstop">。</span></h2>
-          <p class="lead">沿用 Canvas 原有的文件夹，点开即可看课件、读 PDF 或回放课堂视频。Windows 也支持批量添加自己的课程文件。</p>
-          <ul class="format-list" aria-label="资料预览方式"><li>PPT 幻灯片</li><li>PDF 连续滚动</li><li>双视角录播</li></ul>
-        </div>
-        <figure class="feature-art art-library" role="img" aria-label="课程文件示例。在大学物理的振动文件夹中打开《简谐运动》课件，预览页保留公式和圆周运动投影图。">
-          <div class="art-scene" aria-hidden="true">
-            <div class="library-tree art-paper">
-              <strong class="library-title">课程文件</strong>
-              <div class="file-path"><i class="art-folder"></i>大学物理</div>
-              <div class="file-branch">
-                <div class="file-path"><i class="art-folder"></i>第 3 章 · 振动</div>
-                <div class="file-leaf file-selected"><i class="art-sheet"></i>简谐运动.pptx</div>
-                <div class="file-leaf"><i class="art-sheet"></i>课后习题.pdf</div>
-              </div>
-            </div>
-            <div class="library-slide art-paper">
-              <div class="library-slide-top"><i></i>简谐运动.pptx</div>
-              <div class="lecture-frame">
-                <div class="lecture-text"><b>简谐运动</b><span>x(t) = A cos(ωt + φ)</span></div>
-                <div class="lecture-rotor">
-                  <i class="rotor-axis-x"></i><i class="rotor-axis-y"></i>
-                  <i class="rotor-circle"></i><i class="rotor-projection"></i><i class="rotor-vector"></i>
-                  <span class="rotor-x">x</span><span class="rotor-y">y</span>
-                </div>
+      <div class="spread library-spread">
+        <header class="library-intro">
+          <p class="chapter-label">课程与资料</p>
+          <h2 id="library-heading">打开课程，<br>接着读课件<span>。</span></h2>
+        </header>
+        <figure class="projection" role="img" aria-label="课程文件预览示例。大学物理的第 3 章文件夹中打开了《简谐运动》PPT，第 4 页展示位移公式和相位圆。">
+          <div class="viewer-bar" aria-hidden="true"><i class="folder-glyph"></i><span>大学物理</span><i class="path-divider">/</i><span>第 3 章 · 振动</span></div>
+          <div class="projection-body" aria-hidden="true">
+            <div class="lecture-title"><span>大学物理 · 振动</span><strong>简谐运动</strong><em>x(t) = A cos(ωt + φ)</em></div>
+            <div class="phase-space">
+              <div class="phase-plot">
+                <i class="phase-circle"></i><i class="x-axis"></i><i class="y-axis"></i>
+                <i class="phase-drop"></i><i class="phase-vector"></i>
+                <span class="x-label">x</span><span class="y-label">y</span>
               </div>
             </div>
           </div>
+          <figcaption class="viewer-footer" aria-hidden="true"><span><i></i>简谐运动.pptx</span><span>4 / 18</span></figcaption>
         </figure>
+        <div class="library-detail">
+          <p class="chapter-summary">沿用 Canvas 的课程文件夹，打开课件、连续翻读 PDF，或切换视角回看课堂。Windows 也可以批量添加自己的课程文件。</p>
+          <ul class="library-formats" aria-label="支持预览的资料"><li>PPT 幻灯片</li><li>PDF 文档</li><li>课堂录播</li></ul>
+        </div>
       </div>
     </section>
 
     <section id="assistant" class="slide feature-page assistant-page" data-slide data-title="课程 AI" aria-labelledby="assistant-heading">
-      <div class="spread">
-        <div class="copy feature-copy">
-          <p class="eyebrow">课程 AI 助教</p>
-          <h2 id="assistant-heading">遇到问题，<br>就在资料旁问<span class="endstop">。</span></h2>
-          <p class="lead">在课程资料旁打开 AI 浮窗，框选一道题，或把截图发给助教。对照原页查看公式和推导，再继续追问。</p>
-          <ul class="format-list" aria-label="提问方式"><li>框选内容</li><li>粘贴截图</li><li>连续对话</li></ul>
-        </div>
-        <figure class="feature-art art-assistant" role="img" aria-label="课程问答示例。学生框选 f(x) 等于 sin(x²) 的课件截图，询问如何求导。课程助教解释内层函数的导数，并给出 f′(x) 等于 2x cos(x²)。">
-          <div class="art-scene" aria-hidden="true">
-            <div class="assistant-source art-paper">
-              <div class="source-meta"><i class="art-sheet"></i>高等数学 · 讲义</div>
-              <b>链式法则</b>
-              <div class="source-selection">
-                <i></i><i></i><i></i><i></i>
-                <span>f(x)=sin(x²)</span>
-              </div>
-              <span class="source-exercise">求函数 f 的导数。</span>
-            </div>
-            <div class="assistant-chat art-paper">
-              <strong class="chat-heading"><span>✦</span>课程助教</strong>
-              <div class="chat-prompt">
-                <small><i class="art-crop"></i>选区截图</small>
-                <b>这个函数怎么求导？</b>
-              </div>
-              <div class="chat-reply"><span>内层函数 x² 的导数是 2x。</span><em>f′(x) = 2x cos(x²)</em></div>
-            </div>
+      <div class="spread assistant-spread">
+        <header class="assistant-intro">
+          <p class="chapter-label">课程 AI 助教</p>
+          <h2 id="assistant-heading">框选这道题，<wbr>就在旁边问<span>。</span></h2>
+          <p class="chapter-summary">框选课件内容或粘贴截图，打开浮窗，对照原页看推导、继续追问。</p>
+        </header>
+        <figure class="annotation" role="img" aria-label="课程问答示例。学生选中讲义里的函数 f(x) 等于 sin(x²)，询问如何求导。课程助教用链式法则给出 f′(x) 等于 2x cos(x²)。">
+          <div class="manuscript" aria-hidden="true">
+            <div class="manuscript-top"><span>高等数学</span><span>课程讲义</span></div>
+            <strong>复合函数的导数</strong>
+            <p>例　求下列函数的导数。</p>
+            <div class="math-selection"><i></i><i></i><i></i><i></i><em>f(x) = sin(x²)</em></div>
+          </div>
+          <div class="annotation-chat" aria-hidden="true">
+            <div class="tutor-title"><img src="/web/mark.svg" alt="" width="24" height="24"><b>课程助教</b></div>
+            <p class="chat-prompt">这个函数怎么求导？</p>
+            <div class="tutor-answer"><p>使用链式法则。内层函数 x² 的导数是 2x，因此</p><em>f′(x) = 2x cos(x²)</em></div>
           </div>
         </figure>
       </div>
@@ -152,41 +144,35 @@
 
     <section id="download" class="slide download-page" data-slide data-title="下载与联系" aria-labelledby="download-heading">
       <div class="spread">
-        <div class="copy feature-copy">
+        <header class="download-head">
           <p class="eyebrow">下载与联系</p>
-          <h2 id="download-heading">选择设备，<br>下载客户端<span class="endstop">。</span></h2>
-          <p class="lead">安装后使用自己的 jAccount 登录，即可连接课程与教务。</p>
-          <div class="contact"><span>联系开发者</span><a href="mailto:serendipity_lin@sjtu.edu.cn">serendipity_lin@sjtu.edu.cn</a></div>
-        </div>
+          <h2 id="download-heading">下载 <span lang="en">Canvas Helper</span><i class="endstop" aria-hidden="true">.</i></h2>
+          <p class="lead">选择你的设备，安装后使用 jAccount 登录。</p>
+        </header>
         <div class="install-list" aria-label="客户端安装包">
           <a class="install windows-install" href="{{windows}}" download>
             <span class="system-icon windows-icon" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-            <span class="install-name"><strong lang="en">Windows</strong><span>x64 桌面客户端 · EXE</span></span>
-            <span class="file-action"><small>v{{windows-version}}</small><span class="file-button"><span class="download-symbol" aria-hidden="true"></span>下载</span></span>
+            <small class="version">v{{windows-version}}</small>
+            <span class="install-name"><strong lang="en">Windows</strong><span>x64 桌面客户端</span></span>
+            <span class="file-button"><span class="download-symbol" aria-hidden="true"></span>下载 EXE</span>
           </a>
           <a class="install android-install" href="{{android}}" download>
             <span class="system-icon android-icon" aria-hidden="true"><i></i></span>
-            <span class="install-name"><strong lang="en">Android</strong><span>Android 8.0 及以上 · APK</span></span>
-            <span class="file-action"><small>v{{android-version}}</small><span class="file-button"><span class="download-symbol" aria-hidden="true"></span>下载</span></span>
+            <small class="version">v{{android-version}}</small>
+            <span class="install-name"><strong lang="en">Android</strong><span>Android 8.0 及以上</span></span>
+            <span class="file-button"><span class="download-symbol" aria-hidden="true"></span>下载 APK</span>
           </a>
+        </div>
+        <div class="download-notes">
           <a class="release-link" href="https://github.com/serendipitylin0731/Canvas_helper_for_SJTU/releases/latest">GitHub 发布页</a>
+          <div class="contact" aria-label="联系开发者">
+            <a href="https://serendipitylin0731.github.io/">访问我的主页</a>
+            <a href="mailto:serendipity_lin@sjtu.edu.cn">serendipity_lin@sjtu.edu.cn</a>
+          </div>
         </div>
       </div>
     </section>
   </main>
-  <footer class="folio">
-    <div class="folio-inner">
-      <div class="position"><span data-current>01</span><span class="count-total" aria-label="共五页">/ 05</span></div>
-      <nav class="steps" aria-label="介绍页目录">
-        <a href="#overview" data-page="overview" aria-label="第 1 页，概览"><span>概览</span></a>
-        <a href="#agenda" data-page="agenda" aria-label="第 2 页，日程与待办"><span>日程</span></a>
-        <a href="#library" data-page="library" aria-label="第 3 页，课程与资料"><span>资料</span></a>
-        <a href="#assistant" data-page="assistant" aria-label="第 4 页，课程 AI"><span>课程 AI</span></a>
-        <a href="#download" data-page="download" aria-label="第 5 页，下载与联系"><span>下载</span></a>
-      </nav>
-      <div class="controls" aria-label="翻页"><button type="button" data-prev>上一页</button><button type="button" data-next>下一页</button></div>
-    </div>
-  </footer>
   <p class="visually-hidden" data-announce role="status" aria-live="polite" aria-atomic="true"></p>
 </body>
 </html>

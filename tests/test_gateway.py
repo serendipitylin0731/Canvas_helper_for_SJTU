@@ -198,6 +198,7 @@ class ServerTests(unittest.TestCase):
                 asset = f"https://github.com/serendipitylin0731/Canvas_helper_for_SJTU/releases/download/v{version}/Canvas-Helper-{version}{suffix}"
                 self.assertIn(f'href="{asset}"'.encode(), body)
             self.assertIn(b'href="#download"', body)
+            self.assertIn(b'href="https://serendipitylin0731.github.io/"', body)
             self.assertIn(b'mailto:serendipity_lin@sjtu.edu.cn', body)
             self.assertNotIn("Set-Cookie", headers)
         for path, mime in (("/web/download.js", "text/javascript"), ("/web/download.css", "text/css"),
