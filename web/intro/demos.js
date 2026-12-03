@@ -32,7 +32,7 @@
       timer = window.setTimeout(() => {
         step = (step + 1) % steps.length;
         displayStep();
-      }, step === steps.length - 1 ? 4800 : 2600);
+      }, step === steps.length - 1 ? 2100 : 1400);
     }
 
     function usePoster(video) {
