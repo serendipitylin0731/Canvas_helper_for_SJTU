@@ -144,6 +144,8 @@ if(webWorkspace)document.querySelector('#workspace-home').addEventListener('clic
 window.back=()=>{
   const dialog=document.querySelector('#confirm');
   if(dialog.open){dialog.close();return true;}
+  const editor=document.querySelector('.agenda-event-editor[open]');
+  if(editor){editor.close();return true;}
   if(assistant?.close())return true;
   const r=current();
   if(r.tab==='files' && r.folderTrail?.length){r.folderTrail=r.folderTrail.slice(0,-1);render();return true;}
@@ -1198,32 +1200,116 @@ async function importCampusWeek(owner,first,onImport,active){
   dialog.remove();
 }
 
-function personalEvents(){
-  try{return JSON.parse(localStorage.getItem('u'+state.user+'personalEvents'))||[];}catch(_){return [];}
+function readPersonalEvents(key){
+  const raw=localStorage.getItem(key);
+  if(raw===null)return [];
+  const rows=JSON.parse(raw);
+  if(!Array.isArray(rows))throw Error('个人日程格式错误');
+  return rows;
 }
-function writeEvents(rows){localStorage.setItem('u'+state.user+'personalEvents',JSON.stringify(rows));}
-function editEvent(date,existing){
-  const owner=state.user,d=el('dialog','agenda-editor'),form=el('form'),title=el('h2','',existing?'编辑日程':'添加日程');
-  function field(label,type,value,required){
-    const row=el('label','',label),input=el('input','field');input.type=type;input.value=value||'';input.required=required;row.append(input);form.append(row);return input;
+function personalEvents(){
+  try{return readPersonalEvents('u'+state.user+'personalEvents');}catch(_){return [];}
+}
+function updatePersonalEvents(owner,change){
+  const key='u'+owner+'personalEvents';
+  function write(){
+    if(owner!==state.user)throw Error('当前账号已切换');
+    let rows;
+    try{rows=readPersonalEvents(key);}catch(_){throw Error('无法读取已保存的日程，请稍后重试');}
+    const next=change(rows);
+    if(!next)return;
+    try{localStorage.setItem(key,JSON.stringify(next));}catch(_){throw Error('无法保存日程，请检查本机存储空间后重试');}
   }
-  form.append(title);
-  const name=field('日程名称','text',existing?.title,true);name.maxLength=160;
-  const day=field('日期','date',date,true),start=field('开始时间','time',existing?M.clockLabel(existing.startMinute):'09:00',true);
-  const end=field('结束时间','time',existing?M.clockLabel(existing.endMinute):'10:00',true),room=field('地点','text',existing?.room,false);
-  const actions=el('footer'),ok=el('button','btn primary','保存');ok.type='submit';
-  actions.append(button('取消',()=>d.close()),ok);form.append(actions);d.append(form);document.body.append(d);
-  d.onclose=()=>d.remove();end.oninput=start.oninput=()=>end.setCustomValidity('');
-  form.onsubmit=e=>{
-    e.preventDefault();if(!name.value.trim()){name.focus();return;}
-    if(end.value<=start.value){end.setCustomValidity('结束时间须晚于开始时间');end.reportValidity();return;}
+  // Android loads its bundled app from a file origin in a single WebView.
+  if(location.protocol==='http:'||location.protocol==='https:'){
+    if(navigator.locks)return navigator.locks.request(key,write);
+  }
+  return write();
+}
+function editEvent(date,existing){
+  const owner=state.user,d=el('dialog','agenda-editor agenda-event-editor'),form=el('form');
+  const title=el('h2','',existing?'编辑日程':'添加日程'),list=el('div','agenda-event-list');
+  const actions=el('footer'),ok=el('button','btn primary','保存'),error=el('p','error');
+  d.setAttribute('aria-label',title.textContent);error.setAttribute('role','alert');error.hidden=true;ok.type='submit';
+  form.append(title,list);
+  function renumber(){
+    const count=list.children.length;
+    Array.from(list.children).forEach((entry,index)=>{
+      entry.querySelector('legend').textContent='日程 '+(index+1);
+      entry.querySelector('.agenda-remove').hidden=count===1;
+    });
+    ok.textContent=count===1?'保存':'保存 '+count+' 条日程';
+  }
+  function addEntry(values,before=null){
+    const entry=el('fieldset','agenda-event-entry');
+    if(!existing)entry.append(el('legend'));
+    function field(key,label,type,value,required=true){
+      const row=el('label',type==='time'?'agenda-time-field':'',label),input=el('input','field');
+      input.name=key;input.type=type;input.value=value;input.required=required;
+      row.append(input);entry.append(row);return input;
+    }
+    const name=field('title','日程名称','text',values.title||'');name.maxLength=160;
+    const day=field('date','日期','date',values.date);
+    const start=field('start','开始时间','time',values.start??'09:00');
+    const end=field('end','结束时间','time',values.end??'10:00');
+    const room=field('room','地点','text',values.room||'',false);
+    name.oninput=()=>name.setCustomValidity('');
+    start.oninput=end.oninput=()=>end.setCustomValidity('');
+    list.insertBefore(entry,before);
+    if(!existing){
+      const tools=el('div','agenda-entry-tools');
+      const copy=button('复制',()=>{
+        const duplicate=addEntry({title:name.value,date:day.value,start:start.value,end:end.value,room:room.value},entry.nextElementSibling);
+        duplicate.elements.date.focus();
+      },'text-btn');
+      const remove=button('移除',()=>{
+        const neighbour=entry.nextElementSibling||entry.previousElementSibling;
+        if(!neighbour)return;
+        entry.remove();renumber();neighbour.elements.title.focus();
+      },'text-btn agenda-remove');
+      tools.append(copy,remove);entry.append(tools);renumber();
+    }
+    return entry;
+  }
+  const first=addEntry(existing?{...existing,date,start:M.clockLabel(existing.startMinute),end:M.clockLabel(existing.endMinute)}:{date});
+  if(!existing)form.append(button('再添加一条',()=>{
+    const entry=addEntry({date:list.lastElementChild.elements.date.value||date});entry.elements.title.focus();
+  },'btn agenda-add'));
+  actions.append(button('取消',()=>d.close()),ok);form.append(error,actions);d.append(form);document.body.append(d);
+  d.onclose=()=>d.remove();
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(ok.disabled)return;
     if(owner!==state.user){d.close();return;}
-    const item={id:existing?.id||'personal/'+Date.now()+'-'+Math.random().toString(36).slice(2),title:name.value.trim(),date:day.value,
-      room:room.value.trim(),source:'个人日程',time:start.value+'–'+end.value,startMinute:M.minutes(start.value),endMinute:M.minutes(end.value),sort:M.minutes(start.value)};
-    writeEvents([...personalEvents().filter(e=>e.id!==item.id),item]);d.close();
-    if(existing)current().event=item;render();toast('日程已保存');
+    error.hidden=true;
+    const items=[];
+    for(const entry of list.children){
+      const {title,date,start,end,room}=entry.elements;
+      if(!title.value.trim()){title.setCustomValidity('请输入日程名称');title.reportValidity();return;}
+      if(end.value<=start.value){end.setCustomValidity('结束时间须晚于开始时间');end.reportValidity();return;}
+      const startMinute=M.minutes(start.value);
+      const id=existing?.id||'personal/'+Date.now()+'-'+Math.random().toString(36).slice(2);
+      items.push({id,title:title.value.trim(),date:date.value,room:room.value.trim(),source:'个人日程',
+        time:start.value+'–'+end.value,startMinute,endMinute:M.minutes(end.value),sort:startMinute});
+    }
+    ok.disabled=true;
+    try{
+      await updatePersonalEvents(owner,rows=>{
+        if(!d.open)return;
+        if(!existing)return rows.concat(items);
+        if(!rows.some(row=>row.id===existing.id))throw Error('这条日程已被删除');
+        return rows.map(row=>row.id===existing.id?items[0]:row);
+      });
+    }catch(failure){
+      if(owner!==state.user){d.close();return;}
+      error.textContent=failure.message;error.hidden=false;ok.disabled=false;return;
+    }
+    if(!d.open)return;
+    d.close();
+    if(existing)current().event=items[0];
+    render();toast(items.length===1?'日程已保存':'已保存 '+items.length+' 条日程');
   };
-  d.showModal();name.focus();
+  d.showModal();first.elements.title.focus();
 }
 
 function lessonSection(host,date,week,schedulePage=false,selectDay){
@@ -1301,7 +1387,12 @@ function lessonPage(r){
     return show(event);
   }
   if(original.source==='个人日程'){
-    main.append(button('编辑日程',()=>editEvent(original.date,original)),button('删除日程',async()=>{if(await ask('删除这项日程？',original.title,'删除')){writeEvents(personalEvents().filter(e=>e.id!==original.id));window.back();}},'text-btn'));return;
+    const owner=state.user;
+    main.append(button('编辑日程',()=>editEvent(original.date,original)),button('删除日程',async()=>{
+      if(await ask('删除这项日程？',original.title,'删除')){
+        await updatePersonalEvents(owner,rows=>rows.filter(e=>e.id!==original.id));window.back();
+      }
+    },'text-btn'));return;
   }
   if(original.source==='交我办日程')return;
   if(original.source){

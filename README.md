@@ -2,7 +2,7 @@
 
 面向上海交通大学学生的 Android、网页和 Windows 客户端。首页汇总交大 Canvas 控制面板待办与今日日程，底部可以切换课程、本周日程和成绩。支持 Android 8.0 及以上版本，建议使用已更新的 Android System WebView。
 
-[Windows 最新版](https://github.com/serendipitylin0731/Canvas_helper_for_SJTU/releases/latest) · [Android APK](https://github.com/serendipitylin0731/Canvas_helper_for_SJTU/releases/download/v1.5.14/Canvas-Helper-1.5.14.apk) · [交大 Canvas](https://oc.sjtu.edu.cn/) · [教学信息服务网](https://i.sjtu.edu.cn/)
+[Windows 最新版](https://github.com/serendipitylin0731/Canvas_helper_for_SJTU/releases/latest) · [Android APK](https://github.com/serendipitylin0731/Canvas_helper_for_SJTU/releases/download/v1.5.15/Canvas-Helper-1.5.15.apk) · [交大 Canvas](https://oc.sjtu.edu.cn/) · [教学信息服务网](https://i.sjtu.edu.cn/)
 
 ## 选择平台
 
@@ -22,7 +22,7 @@ python3 -m web.server
 
 Windows 也可使用 `py -3 -m web.server`。默认地址为 `http://127.0.0.1:8765/`。运行 `python3 -m web.server --port 13333` 可改用 `http://127.0.0.1:13333/`。课程对话和已导入的教务数据按账号保存在浏览器本地。
 
-**本机网页登录**　在 Windows x64 或带 Windows 互操作的 WSL 中，点击「用 jAccount 登录」会把学校官方认证窗口置于浏览器前方。再次点击登录会唤起已打开的认证窗口。完成认证后，窗口会隐藏，原网页显示「正在登录」，并在 Canvas 与教务连接后进入工作台。浏览器无需安装扩展。等待认证时可以切回学校窗口或取消登录。Windows 可直接运行 `Canvas-Helper-1.5.14-Windows-x64.exe --serve-web --port 13333`。配置了 GTK/WebKit 的 Linux 图形桌面也可以使用学校窗口。
+**本机网页登录**　在 Windows x64 或带 Windows 互操作的 WSL 中，点击「用 jAccount 登录」会把学校官方认证窗口置于浏览器前方。再次点击登录会唤起已打开的认证窗口。完成认证后，窗口会隐藏，原网页显示「正在登录」，并在 Canvas 与教务连接后进入工作台。浏览器无需安装扩展。等待认证时可以切回学校窗口或取消登录。Windows 可直接运行 `Canvas-Helper-1.5.15-Windows-x64.exe --serve-web --port 13333`。配置了 GTK/WebKit 的 Linux 图形桌面也可以使用学校窗口。
 
 **线上下载页**　服务器以 `--public-origin https://站点地址 --downloads-only` 运行。首页分五页介绍工作台、日程与待办、课程资料和课程 AI。访问 `/index.html#download` 可直达 Windows x64 和 Android APK 下载以及开发者联系方式。校园网 HTTP 入口使用 Nginx 的 80 端口，直接提供下载页和 `/srv/canvas-helper-downloads/v版本号/` 中的安装包。配置此入口时，请用下载页配置替换原有的 HTTPS 跳转规则。[Nginx 配置](deploy/nginx/downloads-http.conf) · [GitHub HTTPS 下载页](https://github.com/serendipitylin0731/Canvas_helper_for_SJTU/releases/latest)
 
@@ -57,6 +57,7 @@ Windows 也可使用 `py -3 -m web.server`。默认地址为 `http://127.0.0.1:8
 - **作业提交** 在开放文件提交的作业里选择一个或多个文件，也可以从图库、文件管理器或支持系统分享的微信、QQ 版本分享给 Canvas Helper。选择课程和作业，核对文件后确认提交。聊天应用若仅提供内部转发，可先保存到文件库。
 - **今日日程** 首页保留 06:00–23:00 的时间轴。课程按节次换算到时段，时间冲突的安排并排显示，全天和轴外事项单独列出。自建日程可以编辑、删除，按账号保存在本机。桌面宽度下，侧栏顶部可收起导航，收起后点击主工具栏的「展开侧栏」即可恢复。[学校上课时间表](https://sais.sjtu.edu.cn/bksrcpy/523.html)
 - **交我办** 使用 jAccount 登录的 Android、Windows 和本机登录窗口网页版会在打开首页、切周和刷新时自动同步交我办日程，页面停留在前台时也会定期更新。日历要求再次认证时，点「刷新」即可继续登录。连接中断时保留上次成功同步的安排。纯浏览器模式可在刷新结果里点「导入文件」，选择从学校页面导出的教务或交我办日程文件。「思源码」和「扫一扫」是 Android 客户端专属入口，并排显示在「今日概览」下方。「思源码」打开交我办。「扫一扫」直接打开交我办的扫码页。旧版交我办未提供入口时会打开交我办首页。[交大日历](https://calendar.sjtu.edu.cn/ui/calendar) · [思源码接口说明](https://developer.sjtu.edu.cn/api/unicode.html)
+- **批量添加个人日程**　在首页或日程页打开「添加日程」，用「再添加一条」录入不同安排，或用「复制」复用已有草稿后调整日期、时间或地点。一次保存后，每条日程都可单独编辑或删除。
 - **本周日程** 七天共用 06:00–23:00 时间轴，按实际起止时间显示教务课程、Canvas 课程日历、交我办日程和个人日程。已有对应学期的教务课表时，交我办的课程订阅以教务排课为准。课程使用交大红，会议、讲座、预约和个人日程使用蓝色，同一时段的安排并排显示。全天、时间待定和轴外事项列在对应日期上方。可横向滑动查看整周，点日期查看当天，点日程查看时间、地点等详情。用上一周、下一周或日期选择器可跨学期浏览。
 - **成绩** 底部「成绩」按学期显示本科教务网的个人选课、正式成绩和每门课的学分、绩点。修读总学分包含未评分课程，未评分的绩点显示为「-」。学期 GPA 按已公布绩点的课程学分加权计算，通过制课程单独显示。课程内的「课程评分」显示该课程的 Canvas 当前评分、课程总评及各项作业得分。作业详情和课程评分列表均按「得分/满分」展示，例如 96/100。
 - **外观与账户** 设置提供跟随系统、浅色和深色三种模式。浅色模式使用近白底色和白色卡片，深色模式使用近黑底色和炭灰卡片。书本图标、主要按钮和选中项使用交大校徽标准红（#C8161E），深色模式中的红色小字和线条适度提亮。Android、网页版和 Windows 版共享一层缓慢移动的浅灰色光影，退至后台时暂停。启用系统「减少动态效果」后，光影保持静止。退出会清除本机账号、教务缓存和网页登录状态。[上海交通大学色彩规范](https://vi.sjtu.edu.cn/index.php/articles/base/3)
