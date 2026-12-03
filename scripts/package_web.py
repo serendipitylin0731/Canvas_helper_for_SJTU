@@ -23,6 +23,10 @@ def package():
             for p in web.iterdir()
             if p.suffix in {".py", ".js", ".css", ".svg", ".html"}
         )
+        files.extend(
+            p for p in (web / "intro").glob("*")
+            if p.suffix in {".webp", ".woff2", ".css"} or p.name == "DMSans-OFL.txt"
+        )
         files.extend((web / "vendor").glob("*.zip"))
         files.extend(
             p for p in (ROOT / "app/src/main/assets").rglob("*") if p.is_file()

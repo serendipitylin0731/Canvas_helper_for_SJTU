@@ -2,20 +2,191 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
-  <title>下载 Canvas Helper</title>
-  <link rel="icon" href="/web/mark.svg">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f8f7f3">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#191a18">
+  <meta name="description" content="认识 Canvas Helper，一个面向上海交通大学学生的学习工作台。查看课程、作业、教务日程与课程 AI，下载 Windows 和 Android 客户端。">
+  <title>Canvas Helper · 交大学习工作台</title>
+  <link rel="icon" href="/web/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/web/download.css">
+  <link rel="stylesheet" href="/web/intro/features.css">
+  <script src="/web/download.js" defer></script>
 </head>
 <body>
-  <main>
-    <img src="/web/mark.svg" width="56" height="56" alt="">
-    <h1>Canvas Helper</h1>
-    <div class="downloads">
-      <a href="{{windows}}" download>下载 Windows x64 版<small>{{windows-version}}</small></a>
-      <a href="{{android}}" download>下载 Android 版<small>{{android-version}}</small></a>
+  <header class="mast">
+    <div class="mast-inner">
+      <a class="wordmark" href="#overview" aria-label="Canvas Helper 首页"><img src="/web/mark.svg" width="36" height="36" alt=""><span>Canvas Helper</span></a>
+      <nav class="top-links" aria-label="网站导航">
+        <a href="#overview" data-page="overview">概览</a>
+        <a href="#agenda" class="features-link">功能介绍</a>
+        <a href="#download" data-page="download">下载与联系</a>
+      </nav>
+      <span class="edition" aria-label="当前版本 {{windows-version}}">v{{windows-version}}</span>
     </div>
+  </header>
+
+  <main class="deck" data-deck aria-label="Canvas Helper 产品介绍">
+    <section id="overview" class="slide overview" data-slide data-title="产品概览" aria-labelledby="overview-heading">
+      <div class="spread">
+        <div class="copy hero-copy">
+          <p class="eyebrow">上海交通大学学生学习工具</p>
+          <h1 id="overview-heading" lang="en"><span>Canvas</span> <span>Helper<i aria-hidden="true">.</i></span></h1>
+          <p class="lead">用 jAccount 连接 Canvas 与教务。查看作业、安排日程，在课程资料旁随时向 AI 提问。</p>
+          <div class="actions">
+            <a class="primary" href="#download"><span class="download-symbol" aria-hidden="true"></span>下载客户端</a>
+            <a class="text-action" href="#agenda">探索功能</a>
+          </div>
+          <p class="platforms">Windows x64 <span aria-hidden="true">/</span> Android</p>
+        </div>
+        <figure class="product-stage">
+          <div class="product-surface">
+            <span class="orbit orbit-one" aria-hidden="true"></span><span class="orbit orbit-two" aria-hidden="true"></span>
+            <div class="screen-stack">
+              <a class="desktop-screen" href="/web/intro/hero.webp" target="_blank" rel="noopener" aria-label="查看桌面界面大图（新标签页）"><img src="/web/intro/hero.webp" width="1080" height="700" fetchpriority="high" alt="Canvas Helper 桌面端学习工作台，展示示例课程和作业"></a>
+              <a class="phone-screen" href="/web/intro/hero-mobile.webp" target="_blank" rel="noopener" aria-label="查看手机界面大图（新标签页）"><img src="/web/intro/hero-mobile.webp" width="390" height="740" fetchpriority="high" alt="手机端的课程作业与截止时间"></a>
+            </div>
+          </div>
+          <figcaption><span class="caption-line" aria-hidden="true"></span>桌面与移动端<span class="caption-tail">示例数据 · 点击截图放大</span></figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="agenda" class="slide feature-page agenda-page" data-slide data-title="日程与待办" aria-labelledby="agenda-heading">
+      <div class="spread">
+        <div class="copy feature-copy">
+          <p class="eyebrow">日程与待办</p>
+          <h2 id="agenda-heading">今天上什么课，<br>作业何时交<span class="endstop">。</span></h2>
+          <p class="lead">在同一条时间线上查看教务课表、交我办日程和自己的安排。首页按紧急程度列出待办，临近截止时提醒你。</p>
+          <dl class="details"><div><dt>三天内</dt><dd>倒计时显示天和小时</dd></div><div><dt>一天内</dt><dd>倒计时精确到分钟</dd></div></dl>
+        </div>
+        <figure class="feature-art art-agenda" role="img" aria-label="日程示例。周四上午有高等数学课，下午有读书会。近期待办显示高等数学第六次作业还剩 3 小时 20 分钟。">
+          <div class="art-scene" aria-hidden="true">
+            <div class="agenda-paper art-paper">
+              <div class="agenda-heading">
+                <strong>今日日程</strong>
+                <span>12.03 <i></i> 周四</span>
+              </div>
+              <div class="agenda-hours">
+                <div class="agenda-slot"><time>08:00</time><div class="agenda-entry"><b>高等数学</b><small>东上院 · 201</small></div></div>
+                <div class="agenda-slot"><time>10:00</time><div class="agenda-entry"><b>大学物理</b><small>东中院 · 302</small></div></div>
+                <div class="agenda-slot"><time>14:00</time><div class="agenda-entry agenda-social"><b>读书会</b><small>图书馆</small></div></div>
+              </div>
+            </div>
+            <div class="agenda-deadline art-paper">
+              <div class="deadline-kicker"><i class="art-clock"></i>近期待办</div>
+              <strong>高等数学 · 第 6 次作业</strong>
+              <div class="deadline-countdown">剩 <b>3</b> 小时 <b>20</b> 分钟</div>
+            </div>
+          </div>
+        </figure>
+      </div>
+    </section>
+
+    <section id="library" class="slide feature-page library-page" data-slide data-title="课程与资料" aria-labelledby="library-heading">
+      <div class="spread">
+        <div class="copy feature-copy">
+          <p class="eyebrow">课程与资料</p>
+          <h2 id="library-heading">打开课程，<br>接着读课件<span class="endstop">。</span></h2>
+          <p class="lead">沿用 Canvas 原有的文件夹，点开即可看课件、读 PDF 或回放课堂视频。Windows 也支持批量添加自己的课程文件。</p>
+          <ul class="format-list" aria-label="资料预览方式"><li>PPT 幻灯片</li><li>PDF 连续滚动</li><li>双视角录播</li></ul>
+        </div>
+        <figure class="feature-art art-library" role="img" aria-label="课程文件示例。在大学物理的振动文件夹中打开《简谐运动》课件，预览页保留公式和圆周运动投影图。">
+          <div class="art-scene" aria-hidden="true">
+            <div class="library-tree art-paper">
+              <strong class="library-title">课程文件</strong>
+              <div class="file-path"><i class="art-folder"></i>大学物理</div>
+              <div class="file-branch">
+                <div class="file-path"><i class="art-folder"></i>第 3 章 · 振动</div>
+                <div class="file-leaf file-selected"><i class="art-sheet"></i>简谐运动.pptx</div>
+                <div class="file-leaf"><i class="art-sheet"></i>课后习题.pdf</div>
+              </div>
+            </div>
+            <div class="library-slide art-paper">
+              <div class="library-slide-top"><i></i>简谐运动.pptx</div>
+              <div class="lecture-frame">
+                <div class="lecture-text"><b>简谐运动</b><span>x(t) = A cos(ωt + φ)</span></div>
+                <div class="lecture-rotor">
+                  <i class="rotor-axis-x"></i><i class="rotor-axis-y"></i>
+                  <i class="rotor-circle"></i><i class="rotor-projection"></i><i class="rotor-vector"></i>
+                  <span class="rotor-x">x</span><span class="rotor-y">y</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </figure>
+      </div>
+    </section>
+
+    <section id="assistant" class="slide feature-page assistant-page" data-slide data-title="课程 AI" aria-labelledby="assistant-heading">
+      <div class="spread">
+        <div class="copy feature-copy">
+          <p class="eyebrow">课程 AI 助教</p>
+          <h2 id="assistant-heading">遇到问题，<br>就在资料旁问<span class="endstop">。</span></h2>
+          <p class="lead">在课程资料旁打开 AI 浮窗，框选一道题，或把截图发给助教。对照原页查看公式和推导，再继续追问。</p>
+          <ul class="format-list" aria-label="提问方式"><li>框选内容</li><li>粘贴截图</li><li>连续对话</li></ul>
+        </div>
+        <figure class="feature-art art-assistant" role="img" aria-label="课程问答示例。学生框选 f(x) 等于 sin(x²) 的课件截图，询问如何求导。课程助教解释内层函数的导数，并给出 f′(x) 等于 2x cos(x²)。">
+          <div class="art-scene" aria-hidden="true">
+            <div class="assistant-source art-paper">
+              <div class="source-meta"><i class="art-sheet"></i>高等数学 · 讲义</div>
+              <b>链式法则</b>
+              <div class="source-selection">
+                <i></i><i></i><i></i><i></i>
+                <span>f(x)=sin(x²)</span>
+              </div>
+              <span class="source-exercise">求函数 f 的导数。</span>
+            </div>
+            <div class="assistant-chat art-paper">
+              <strong class="chat-heading"><span>✦</span>课程助教</strong>
+              <div class="chat-prompt">
+                <small><i class="art-crop"></i>选区截图</small>
+                <b>这个函数怎么求导？</b>
+              </div>
+              <div class="chat-reply"><span>内层函数 x² 的导数是 2x。</span><em>f′(x) = 2x cos(x²)</em></div>
+            </div>
+          </div>
+        </figure>
+      </div>
+    </section>
+
+    <section id="download" class="slide download-page" data-slide data-title="下载与联系" aria-labelledby="download-heading">
+      <div class="spread">
+        <div class="copy feature-copy">
+          <p class="eyebrow">下载与联系</p>
+          <h2 id="download-heading">选择设备，<br>下载客户端<span class="endstop">。</span></h2>
+          <p class="lead">安装后使用自己的 jAccount 登录，即可连接课程与教务。</p>
+          <div class="contact"><span>联系开发者</span><a href="mailto:serendipity_lin@sjtu.edu.cn">serendipity_lin@sjtu.edu.cn</a></div>
+        </div>
+        <div class="install-list" aria-label="客户端安装包">
+          <a class="install windows-install" href="{{windows}}" download>
+            <span class="system-icon windows-icon" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            <span class="install-name"><strong lang="en">Windows</strong><span>x64 桌面客户端 · EXE</span></span>
+            <span class="file-action"><small>v{{windows-version}}</small><span class="file-button"><span class="download-symbol" aria-hidden="true"></span>下载</span></span>
+          </a>
+          <a class="install android-install" href="{{android}}" download>
+            <span class="system-icon android-icon" aria-hidden="true"><i></i></span>
+            <span class="install-name"><strong lang="en">Android</strong><span>Android 8.0 及以上 · APK</span></span>
+            <span class="file-action"><small>v{{android-version}}</small><span class="file-button"><span class="download-symbol" aria-hidden="true"></span>下载</span></span>
+          </a>
+          <a class="release-link" href="https://github.com/serendipitylin0731/Canvas_helper_for_SJTU/releases/latest">GitHub 发布页</a>
+        </div>
+      </div>
+    </section>
   </main>
+  <footer class="folio">
+    <div class="folio-inner">
+      <div class="position"><span data-current>01</span><span class="count-total" aria-label="共五页">/ 05</span></div>
+      <nav class="steps" aria-label="介绍页目录">
+        <a href="#overview" data-page="overview" aria-label="第 1 页，概览"><span>概览</span></a>
+        <a href="#agenda" data-page="agenda" aria-label="第 2 页，日程与待办"><span>日程</span></a>
+        <a href="#library" data-page="library" aria-label="第 3 页，课程与资料"><span>资料</span></a>
+        <a href="#assistant" data-page="assistant" aria-label="第 4 页，课程 AI"><span>课程 AI</span></a>
+        <a href="#download" data-page="download" aria-label="第 5 页，下载与联系"><span>下载</span></a>
+      </nav>
+      <div class="controls" aria-label="翻页"><button type="button" data-prev>上一页</button><button type="button" data-next>下一页</button></div>
+    </div>
+  </footer>
+  <p class="visually-hidden" data-announce role="status" aria-live="polite" aria-atomic="true"></p>
 </body>
 </html>

@@ -194,13 +194,27 @@ class ServerTests(unittest.TestCase):
         for agent in ("Windows", "Android"):
             status, headers, body = self.request("GET", "/", headers={"User-Agent":agent})
             self.assertEqual(status, 200)
-            self.assertEqual(body.count(b"<a "), 2)
-            self.assertIn(b'.apk" download', body)
-            self.assertIn(b'-Windows-x64.exe" download', body)
-            self.assertNotIn(b"<script", body)
+            for version, suffix in ((ANDROID_VERSION, ".apk"), (VERSION, "-Windows-x64.exe")):
+                asset = f"https://github.com/serendipitylin0731/Canvas_helper_for_SJTU/releases/download/v{version}/Canvas-Helper-{version}{suffix}"
+                self.assertIn(f'href="{asset}"'.encode(), body)
+            self.assertIn(b'href="#download"', body)
+            self.assertIn(b'mailto:serendipity_lin@sjtu.edu.cn', body)
             self.assertNotIn("Set-Cookie", headers)
-        self.assertEqual(self.request("GET", "/app.js")[0], 404)
-        self.assertEqual(self.request("GET", "/api/device/state")[0], 404)
+        for path, mime in (("/web/download.js", "text/javascript"), ("/web/download.css", "text/css"),
+                           ("/web/intro/hero.webp", "image/webp"), ("/web/mark.svg", "image/svg+xml")):
+            with self.subTest(path=path):
+                status, headers, content = self.request("GET", path)
+                self.assertEqual(status, 200)
+                self.assertTrue(content)
+                self.assertEqual(headers["Content-Type"], mime)
+                self.assertNotIn("Set-Cookie", headers)
+                status, headers, body = self.request("HEAD", path)
+                self.assertEqual(status, 200)
+                self.assertEqual(body, b"")
+                self.assertEqual(int(headers["Content-Length"]), len(content))
+        for path in ("/app.js", "/api/device/state", "/web/bridge.js", "/web/intro/unknown.webp"):
+            self.assertEqual(self.request("GET", path)[0], 404, path)
+        self.assertEqual(self.request("POST", "/web/download.js")[0], 404)
         self.assertFalse(self.app.sessions)
 
     def test_unconfigured_hosted_web_never_accepts_personal_canvas_tokens(self):

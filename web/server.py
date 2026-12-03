@@ -25,6 +25,16 @@ from .ai import Gateway, SCHOOL_API, ServiceError, config_values
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "app/src/main/assets"
 WEB = ROOT / "web"
+DOWNLOAD_FILES = {
+    "download.css",
+    "download.js",
+    "mark.svg",
+    "intro/hero.webp",
+    "intro/hero-mobile.webp",
+    "intro/features.css",
+    "intro/brand.woff2",
+    "intro/DMSans-OFL.txt",
+}
 WEB_FILES = {
     "bridge.js",
     "window-frame.js",
@@ -33,12 +43,10 @@ WEB_FILES = {
     "school-export.js",
     "campus-export.js",
     "layout.css",
-    "download.css",
     "direct-school.js",
     "portal-connector.js",
     "notify-worker.js",
-    "mark.svg",
-}
+} | DOWNLOAD_FILES
 MAX_BODY = 2 * 1024 * 1024
 PUBLIC_SIGN_IN_PATHS = frozenset(
     "/api/device/" + op
@@ -304,9 +312,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/office/index.html":
             school.write_asset(self, target.read_bytes(), "text/html; charset=utf-8", policy=school.OFFICE_POLICY)
             return
-        mime = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
-        if target.suffix in (".js", ".mjs"):
-            mime = "text/javascript"
+        mime = {
+            ".js": "text/javascript",
+            ".mjs": "text/javascript",
+            ".webp": "image/webp",
+            ".woff2": "font/woff2",
+        }.get(target.suffix) or mimetypes.guess_type(target.name)[0] or "application/octet-stream"
         self.reply(200, target.read_bytes(), mime)
 
     def index(self, *, direct=False):
@@ -431,7 +442,7 @@ class Handler(BaseHTTPRequestHandler):
                 page = page.replace("{{android}}", ANDROID_ASSET).replace("{{android-version}}", ANDROID_VERSION)
                 self.reply(200, page.encode(), "text/html; charset=utf-8")
                 return
-            if self.command in ("GET", "HEAD") and path in ("/web/download.css", "/web/mark.svg"):
+            if self.command in ("GET", "HEAD") and path.startswith("/web/") and path[5:] in DOWNLOAD_FILES:
                 self.static(path)
                 return
             if not (self.command == "POST" and path == "/api/ai/chat" and self.headers.get("Authorization", "").startswith("Bearer ")):
