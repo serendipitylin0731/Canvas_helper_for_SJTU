@@ -21,6 +21,7 @@ from . import ANDROID_VERSION, VERSION, school
 from .oauth import CanvasOAuth
 from . import browser_school
 from .ai import Gateway, SCHOOL_API, ServiceError, config_values
+from .file_response import send_ranged_file
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "app/src/main/assets"
@@ -31,6 +32,9 @@ DOWNLOAD_FILES = {
     "mark.svg",
     "intro/hero.webp",
     "intro/hero-mobile.webp",
+    "intro/overview-desktop.mp4",
+    "intro/overview-mobile.mp4",
+    "intro/demos.js",
     "intro/features.css",
     "intro/brand.woff2",
     "intro/DMSans-OFL.txt",
@@ -309,6 +313,10 @@ class Handler(BaseHTTPRequestHandler):
             raise ServiceError(404, "页面不存在。")
         if not target.is_file():
             raise ServiceError(404, "文件不存在。")
+        if target.suffix == ".mp4":
+            with target.open("rb") as file:
+                send_ranged_file(self, file, "video/mp4")
+            return
         if path == "/office/index.html":
             school.write_asset(self, target.read_bytes(), "text/html; charset=utf-8", policy=school.OFFICE_POLICY)
             return

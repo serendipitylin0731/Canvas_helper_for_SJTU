@@ -69,8 +69,9 @@
 .library-detail .chapter-summary { max-width: 26em; }
 .library-formats { list-style: none; display: flex; flex-wrap: wrap; gap: 7px 12px; margin: 19px 0 0; padding: 13px 0 0; border-top: 1px solid var(--rule); color: var(--muted); font-size: 13px; }
 .library-formats li + li { padding-left: 12px; border-left: 1px solid var(--rule); }
+.library-demo { grid-area: preview; }
 .projection {
-  grid-area: preview; width: 100%; container-type: inline-size;
+  width: 100%; container-type: inline-size;
   overflow: hidden; border: 1px solid #d7d0c7; border-radius: 8px;
   background: #34322e; color: #f4eee6; box-shadow: 0 20px 50px -18px #4132264d;
 }
@@ -108,7 +109,8 @@
 .assistant-intro .chapter-label::before { display: none; }
 .assistant-intro .chapter-summary { margin: 14px auto 0; }
 .assistant-intro h2 { font-size: clamp(37px,4.15vw,69px); }
-.annotation { width: min(92%,920px); display: grid; grid-template-columns: minmax(0,1.28fr) minmax(0,.94fr); align-items: center; isolation: isolate; }
+.assistant-demo { width: min(92%,920px); }
+.annotation { display: grid; grid-template-columns: minmax(0,1.28fr) minmax(0,.94fr); align-items: center; isolation: isolate; }
 .manuscript {
   grid-column: 1; grid-row: 1; margin-right: -7%; padding: clamp(20px,2.7vw,42px) 16% clamp(24px,3.2vw,50px) 8%; border: 1px solid #d7d0c7;
   background: #fffefa; color: #262321; box-shadow: -4px 5px 0 -1px #e8e1d8,-4px 5px 0 0 #d7d0c7,0 17px 38px -24px #50322143;
@@ -140,7 +142,7 @@
   .agenda-intro { gap: 5%; }
   .library-page .library-spread { column-gap: 4%; }
   .library-page h2 { font-size: clamp(36px,4.3vw,48px); }
-  .annotation { width: 98%; }
+  .assistant-demo { width: 98%; }
 }
 @media (max-width: 740px) {
   .feature-page h2 { font-size: clamp(31px,6.7vw,47px); }
@@ -176,7 +178,8 @@
   .assistant-page .assistant-spread { gap: 20px; }
   .assistant-intro h2 { line-height: 1.16; }
   .assistant-intro .chapter-summary { margin: 9px auto 0; max-width: 29em; }
-  .annotation { grid-template-columns: minmax(0,1fr); width: min(94%,460px); }
+  .assistant-demo { width: min(94%,460px); }
+  .annotation { grid-template-columns: minmax(0,1fr); }
   .manuscript { width: 86%; margin: 0; padding: 14px 17px 24px; }
   .manuscript-top { font-size: 11px; }
   .manuscript > strong { margin-top: 8px; font-size: 21px; }
@@ -193,7 +196,7 @@
   .day-block { grid-template-columns: 60px minmax(0,1fr) auto; }
   .day-block time, .day-block small { font-size: 10px; }
   .time-formats { display: grid; }
-  .annotation { width: 96%; }
+  .assistant-demo { width: 96%; }
 }
 @media (max-height: 620px) and (min-width: 741px) {
   .feature-page h2 { font-size: clamp(34px,4vw,60px); }
@@ -201,9 +204,121 @@
   .day-events { padding-block: 10px; }
   .day-tracks { padding-block: 7px; min-height: 80px; }
   .assistant-page .assistant-spread { gap: 18px; }
-  .assistant-page .annotation { max-width: 740px; }
+  .assistant-page .assistant-demo { max-width: 740px; }
 }
 @media (prefers-color-scheme: dark) {
   .day-block { background: #382224; color: var(--ink); border-color: var(--signal); }
   .day-block.reading { background: #21303c; color: var(--ink); border-color: #81b9e7; }
+}
+
+/* The caption keeps one grid footprint while the calendar moves from courses to an assignment. */
+.agenda-page .agenda-demo-caption {
+  grid-column: 1 / -1; display: grid; border-top: 1px solid var(--rule);
+  padding: 12px clamp(16px,2.1vw,32px);
+}
+.agenda-page .agenda-scene {
+  grid-area: 1 / 1; align-self: center; min-width: 0;
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 18px;
+  visibility: hidden; opacity: 0;
+}
+.agenda-page .agenda-scene-label, .agenda-page .agenda-scene-note {
+  color: var(--muted); font-size: 13px;
+}
+.agenda-page .agenda-scene-note { margin-inline-start: auto; }
+.agenda-page .agenda-assignment { display: grid; gap: 6px; visibility: visible; opacity: 1; }
+.agenda-page .day-deadline { padding: 0; border: 0; }
+.agenda-page .agenda-requirement {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 12px;
+  color: var(--muted); font-size: 13px;
+}
+.agenda-page .agenda-requirement time { font-variant-numeric: tabular-nums; }
+.agenda-page[data-demo-step="0"] .agenda-assignment,
+.agenda-page[data-demo-step="1"] .agenda-assignment,
+.agenda-page[data-demo-step="0"] .day-block.reading,
+.agenda-page[data-demo-step="2"] .agenda-requirement { opacity: 0; visibility: hidden; }
+.agenda-page[data-demo-step="0"] .agenda-courses,
+.agenda-page[data-demo-step="1"] .agenda-draft { opacity: 1; visibility: visible; }
+.agenda-page[data-demo-step="1"] .day-block.reading {
+  outline: 1px dashed currentColor; outline-offset: -1px; opacity: .7;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .agenda-page[data-demo-step] :is(.agenda-scene,.day-block.reading,.agenda-requirement) {
+    transition: opacity .28s ease, visibility .28s;
+  }
+}
+@media (max-width: 740px) {
+  .agenda-page .agenda-demo-caption { padding: 9px 15px 11px; }
+  .agenda-page .agenda-scene { gap: 4px 9px; }
+  .agenda-page .agenda-scene-note { margin-inline-start: 0; }
+  .agenda-page .agenda-scene-label, .agenda-page .agenda-scene-note,
+  .agenda-page .agenda-requirement { font-size: 12px; }
+  .agenda-page .agenda-scene > strong { font-size: 14px; }
+}
+
+/* Keep the file browser and both lecture pages in the same viewer frame. */
+.projection-body { position: relative; isolation: isolate; }
+.demo-directory, .lecture-parameters {
+  position: absolute; inset: 0; padding: 3.2cqi 5cqi; visibility: hidden; opacity: 0; pointer-events: none;
+}
+.demo-directory { display: grid; align-content: center; gap: 1.5cqi; color: #262321; background: #fffefa; }
+.demo-directory > strong { font-size: clamp(14px,3.5cqi,24px); line-height: 1.3; }
+.demo-directory ul { list-style: none; padding: 0; margin: 0; border-top: 1px solid #d9d4cd; }
+.demo-directory li {
+  display: flex; align-items: center; gap: .75em; padding: 1.45cqi 2.3cqi; border-bottom: 1px solid #d9d4cd;
+  color: #6d6256; font-size: clamp(12px,2.7cqi,18px); line-height: 1.2;
+}
+.demo-directory .selected-file { color: #91282a; background: #f8e5db; border-inline-start: 3px solid #b6252a; }
+.demo-directory .folder-glyph, .sheet-glyph { flex: none; }
+.sheet-glyph { position: relative; width: .8em; height: 1em; border: 1px solid currentColor; border-radius: 1px; }
+.sheet-glyph::after { content: ""; position: absolute; inset: 32% 17% 24%; border-block: 1px solid currentColor; }
+.lecture-parameters { display: grid; align-content: center; gap: 3cqi; background: #f4eee2; }
+.lecture-parameters .lecture-title strong { font-size: clamp(20px,5.5cqi,46px); }
+.lecture-parameters dl { display: grid; grid-template-columns: repeat(3,1fr); align-items: center; border-top: 1px solid #d7d0c7; padding-top: 2.4cqi; }
+.lecture-parameters dl > div + div { border-inline-start: 1px solid #d7d0c7; padding-left: 3cqi; }
+.lecture-parameters dt { color: #91282a; font: italic clamp(19px,5cqi,38px)/1.2 Georgia,serif; }
+.lecture-parameters dd { margin: .4cqi 0 0; color: #6d6256; font-size: clamp(12px,2.6cqi,17px); }
+
+.library-page:is([data-demo-step="0"],[data-demo-step="1"],[data-demo-step="2"]) .projection-body > :is(.lecture-title,.phase-space) { visibility: hidden; opacity: 0; }
+.library-page[data-demo-step="0"] .course-folders,
+.library-page[data-demo-step="1"] .folder-files,
+.library-page[data-demo-step="2"] .lecture-parameters { visibility: visible; opacity: 1; }
+.library-page[data-demo-step="0"] .viewer-bar :is(.path-divider,.subfolder-name) { visibility: hidden; }
+.viewer-folders, .file-total, .folder-total, .previous-sheet { display: none; }
+.library-page:is([data-demo-step="0"],[data-demo-step="1"]) :is(.viewer-file,.preview-index),
+.library-page[data-demo-step="2"] .current-sheet { display: none; }
+.library-page:is([data-demo-step="0"],[data-demo-step="1"]) .viewer-folders,
+.library-page[data-demo-step="0"] .folder-total,
+.library-page[data-demo-step="1"] .file-total,
+.library-page[data-demo-step="2"] .previous-sheet { display: inline; }
+
+/* The transcript reserves its final dimensions while the selection and reply progress. */
+.tutor-dialogue, .tutor-answer { display: grid; }
+.tutor-dialogue > div, .tutor-answer > div { grid-area: 1 / 1; }
+.tutor-composer, .derivative-setup { visibility: hidden; opacity: 0; }
+.tutor-composer { display: flex; flex-direction: column; justify-content: end; gap: 9px; padding-top: 9px; }
+.draft-input {
+  display: flex; align-items: center; justify-content: space-between; gap: 5px;
+  padding: 7px 8px; border: 1px solid #d7d0c7; border-radius: 6px; font-size: clamp(12px,1.15vw,15px);
+}
+.draft-input b { flex: none; padding: 3px 7px; border-radius: 4px; font-size: 12px; font-weight: 550; background: var(--red); color: white; }
+.attached-selection { display: flex; flex-wrap: wrap; align-items: baseline; align-self: start; gap: 2px 7px; padding: 4px 8px; color: #91282a; background: #f8e5db; }
+.attached-selection span { font-size: 12px; }
+.attached-selection em { font: italic 16px/1.25 Georgia,serif; }
+.empty-draft { display: none; color: #6d6256; }
+.assistant-page[data-demo-step="0"] .math-selection { border-color: transparent; background: transparent; }
+.assistant-page[data-demo-step="0"] .math-selection i,
+.assistant-page[data-demo-step="0"] .attached-selection { visibility: hidden; opacity: 0; }
+.assistant-page[data-demo-step="0"] .empty-draft { display: inline; }
+.assistant-page[data-demo-step="0"] .typed-draft { display: none; }
+.assistant-page[data-demo-step="0"] .draft-input b { color: #6d6256; background: #f3ebe5; }
+.assistant-page:is([data-demo-step="0"],[data-demo-step="1"]) .sent-dialogue,
+.assistant-page[data-demo-step="2"] .derivative-result { visibility: hidden; opacity: 0; }
+.assistant-page:is([data-demo-step="0"],[data-demo-step="1"]) .tutor-composer,
+.assistant-page[data-demo-step="2"] .derivative-setup { visibility: visible; opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .demo-directory, .lecture-parameters, .projection-body > .lecture-title, .phase-space,
+  .sent-dialogue, .tutor-composer, .attached-selection, .math-selection i, .tutor-answer > div {
+    transition: opacity .32s ease-out, visibility .32s;
+  }
+  .math-selection { transition: border-color .32s, background-color .32s; }
 }
