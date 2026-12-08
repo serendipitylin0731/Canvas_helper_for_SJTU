@@ -603,11 +603,12 @@ class Handler(BaseHTTPRequestHandler):
                 "scores",
                 "academicCourses",
                 "lessons",
+                "exams",
             ) and (app.desktop_academic or app.local_window):
                 if op == "resumeAcademic" and not session.school.connected:
                     self.reply_json(200, None)
                     return
-                if op in ("campusConnect","campusEvents") and not session.school.connected:
+                if op in ("campusConnect","campusEvents","exams") and not session.school.connected:
                     raise ServiceError(401,"请先连接当前学生账号")
                 if op=="campusEvents" and app.desktop_academic:
                     result = app.desktop_academic.handle(op,args,calendar_sso=bool(session.school.canvas_cookie))

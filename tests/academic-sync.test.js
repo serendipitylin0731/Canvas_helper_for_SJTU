@@ -188,11 +188,31 @@ test('browser refresh offers both optional imports without prompting and applies
   agenda(app,'web');
   app.run("schoolReader(async(active,live)=>{await readSchoolTerms(['2026-3'],active,live);return true;})");
   await app.run('Promise.all(pageReaders.map(read=>read(fresh,active)))');
-  assert.deepEqual([...app.run('fresh.imports.keys()')],['交我办日程','教务课表']);
+  assert.deepEqual([...app.run('fresh.imports.keys()')],['交我办日程','教务课表与考试']);
   assert.deepEqual(calls,['academicImportOnly','lessons']);
-  await app.run("fresh.imports.get('教务课表')()");
+  await app.run("fresh.imports.get('教务课表与考试')()");
   assert.equal(imports,1);
   assert.equal(app.read('terms')['2026-3'].lessons[0].kcmc,'导入课程');
+});
+
+test('exam refresh keeps the cached schedule on failure and ignores results after the account changes',async()=>{
+  let fail=true, complete;
+  const app=student(async(op,args)=>{
+    assert.equal(op,'exams');
+    assert.deepEqual({...args},{year:2026,part:3,live:true});
+    if(fail)throw Error('学校服务暂时无法访问');
+    return new Promise(resolve=>{complete=resolve;});
+  });
+  app.run("save('schoolExams',{'2026-3':[{title:'已有考试'}]})");
+  await assert.rejects(app.run("readSchoolExams(['2026-3'],()=>true)"),/学校服务/);
+  assert.equal(app.read('schoolExams')['2026-3'][0].title,'已有考试');
+  fail=false;
+  const pending=app.run("readSchoolExams(['2026-3'],()=>state.user==='fixture')");
+  app.run("state={user:'different'}");
+  complete([{kcmc:'其他考试',kssj:'2026-12-08(08:00-10:00)'}]);
+  await pending;
+  assert.equal(app.run("stored('schoolExams',null)"),null);
+  assert.equal(app.read('schoolExams')['2026-3'][0].title,'已有考试');
 });
 
 test('offline timetable and canceled sign-in retain the last successful snapshot',async()=>{

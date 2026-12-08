@@ -3,6 +3,7 @@
   if (location.origin !== 'https://i.sjtu.edu.cn' || window !== window.top) return;
   const SCORE = '/cjcx/cjcx_cxDgXscj.html?doType=query&gnmkdm=N305005';
   const LESSON = '/kbcx/xskbcx_cxXsKb.html?gnmkdm=N2151';
+  const EXAM = '/kwgl/kscx_cxXsksxxIndex.html?doType=query&gnmkdm=N358105';
   const gradeFields = 'kcmc cj xf jd xnm xqm xnmmc xqmmc kch jxb_id'.split(' ');
   const lessonFields = 'kcmc kch xf jxb_id jxbmc xqj jcs jc zcd cdmc xm xqmc'.split(' ');
   class LoginRequired extends Error {}
@@ -68,13 +69,29 @@
     }
     throw Error('教务成绩分页异常');
   }
+  async function exams({year,part},id) {
+    const fields='kcmc kch kssj ksrq ksmc cdxqmc xqmc cdmc zwh ksfs ksbz bz1'.split(' '),rows=[];
+    for(let page=1;page<=20;page++){
+      const data=await post(EXAM,{xnm:year,xqm:part,ksmcdmb_id:'',kch:'',kc:'',ksrq:'',kkbm_id:'',
+        _search:'false','queryModel.showCount':100,'queryModel.currentPage':page,'queryModel.sortOrder':'asc'},'items');
+      if(data.items.some(row=>student(row)&&student(row)!==id))throw new DifferentStudent();
+      rows.push(...data.items.map(row=>pick(row,fields)));
+      if(data.totalPage!=null?page>=Number(data.totalPage):data.items.length<100)return rows;
+    }
+    throw Error('教务考试安排分页异常');
+  }
   async function read(kind,args,fingerprint) {
-    if (!['academicSession','resumeAcademic','scores','lessons','academicCourses'].includes(kind)) throw Error('未知教务操作');
-    const current=term(), timetableData=await timetable(kind==='lessons' ? args : current);
+    if (!['academicSession','resumeAcademic','scores','lessons','exams','academicCourses'].includes(kind)) throw Error('未知教务操作');
+    const current=term(), timetableData=await timetable(['lessons','exams'].includes(kind) ? args : current);
     const who=await identity(timetableData);
     if (who.fingerprint !== fingerprint) throw new DifferentStudent();
     if (kind==='academicSession') return true;
     if (kind==='lessons') return lessons(timetableData);
+    if(kind==='exams'){
+      const rows=await exams(args,who.id);
+      if((await identity()).fingerprint!==fingerprint)throw new DifferentStudent();
+      return rows;
+    }
     let rows;
     if (kind==='scores'||kind==='academicCourses') rows=await grades(who.id,kind==='academicCourses');
     else {

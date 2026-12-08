@@ -130,8 +130,9 @@
     const pick=(value,keys)=>Object.fromEntries(keys.filter(k=>typeof value?.[k]==='string'||typeof value?.[k]==='number').map(k=>[k,String(value[k]).slice(0,600)]));
     const terms=Object.create(null);
     for(const [key,entry] of Object.entries(raw.terms)){
-      if(!/^\d{4}-(?:3|12|16)$/.test(key)||!Array.isArray(entry.lessons))throw Error('课表格式错误');
+      if(!/^\d{4}-(?:3|12|16)$/.test(key)||!Array.isArray(entry?.lessons))throw Error('课表格式错误');
       terms[key]={start:/^\d{4}-\d{2}-\d{2}$/.test(entry.start)?entry.start:'',lessons:entry.lessons.map(row=>pick(row,['kcmc','kch','xf','jxb_id','jxbmc','xqj','jcs','jc','zcd','cdmc','xm','xqmc']))};
+      if(Array.isArray(entry.exams))terms[key].exams=entry.exams.map(row=>pick(row,Model.examFields));
     }
     if(!Object.keys(terms).length)throw Error('导出文件缺少课表');
     return {terms,courses:Array.isArray(raw.courses)?raw.courses.map(row=>pick(row,['kcmc','xf','xnm','xqm','kch','jxb_id'])):undefined,grades:raw.grades.map(row=>pick(row,['kcmc','cj','xf','jd','xnm','xqm','xnmmc','xqmmc','kch','jxb_id']))};
@@ -148,7 +149,7 @@
       link.addEventListener('click',e=>{e.preventDefault();msg.textContent='请将此链接拖到书签栏，或点「复制书签地址」后手动新建书签。';});install.append(link);
       const copy=el('button','复制书签地址');copy.className='text-btn';
       copy.onclick=async()=>{try{await navigator.clipboard.writeText(bookmark);msg.textContent='已复制。新建书签，将复制的内容粘贴到网址栏。';}catch(_){msg.textContent='请右键导出书签，复制链接地址。';}};install.append(' ',copy);
-      const sign=el('li'),school=el('a','打开教学信息服务网');school.href='https://i.sjtu.edu.cn/jaccountlogin';school.target='_blank';school.rel='noopener noreferrer';sign.append(school,'，登录后在学校页面点刚才的书签，保存课表和成绩文件。');
+      const sign=el('li'),school=el('a','打开教学信息服务网');school.href='https://i.sjtu.edu.cn/jaccountlogin';school.target='_blank';school.rel='noopener noreferrer';sign.append(school,'，登录后在学校页面点刚才的书签，保存教务数据文件。');
       steps.append(install,sign,el('li','回到这里，选择刚下载的 JSON 文件。'));
       const input=el('input');input.type='file';input.accept='.json,application/json';input.setAttribute('aria-label','选择教务导出文件');
       const msg=el('p');msg.setAttribute('role','status');const cancel=el('button','关闭');cancel.className='btn';cancel.onclick=()=>finish(false);
@@ -276,7 +277,7 @@
     }
     if(op==='academicImportOnly')return !isDesktop && authMode!=='localWindow' && !(await window.SchoolConnector?.available());
     if(op==='academicSnapshot')return snapshot();
-    if(['academicLogin','academicSession','resumeAcademic','scores','lessons','academicCourses'].includes(op)){
+    if(['academicLogin','academicSession','resumeAcademic','scores','lessons','exams','academicCourses'].includes(op)){
       if(isDesktop || authMode==='localWindow')return rpc(op,args);
       if(await window.SchoolConnector?.available()){
         if(op==='resumeAcademic'&&browserOwner)await window.SchoolConnector.academicAfterSSO(account);
@@ -285,7 +286,7 @@
     }
     if(op==='academicLogin')return academicLogin();
     if(op==='academicSession')return false; // A manual sync always offers a fresh export.
-    if(op==='resumeAcademic'||op==='scores'||op==='lessons'||op==='academicCourses'){
+    if(op==='resumeAcademic'||op==='scores'||op==='lessons'||op==='exams'||op==='academicCourses'){
       if(args.live)throw Error('当前未连接教务网，请同步教务或导入新的教务文件');
       const data=snapshot();
       if(op==='resumeAcademic'){
@@ -299,7 +300,12 @@
       if(op==='academicCourses')return data.courses??Object.entries(data.terms).flatMap(([key,term])=>{
         const [xnm,xqm]=key.split('-');return term.lessons.map(lesson=>({...lesson,xnm,xqm}));
       });
-      const result=data.terms[args.year+'-'+args.part];if(!result)throw Error('导出文件未包含该学期');return result;
+      const result=data.terms[args.year+'-'+args.part];if(!result)throw Error('导出文件未包含该学期');
+      if(op==='exams'){
+        if(!Array.isArray(result.exams))throw Error('导出文件未包含该学期的考试安排');
+        return result.exams;
+      }
+      return result;
     }
     if(op==='ready'){const launch=new URL(location.href);const route=launch.searchParams.get('assignment');if(/^assignment\/\d+\/\d+$/.test(route||'')){launch.searchParams.delete('assignment');history.replaceState(null,'',launch);window.incoming?.(route,'');}return true;}
     if(op==='pick'){for(const f of await chooseFiles())await upload(f);return schoolOperation('files',{});}

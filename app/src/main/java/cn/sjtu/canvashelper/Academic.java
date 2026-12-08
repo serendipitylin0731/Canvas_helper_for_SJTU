@@ -19,6 +19,8 @@ final class Academic {
     static final String SITE="https://i.sjtu.edu.cn";
     static final String SCORE="/cjcx/cjcx_cxDgXscj.html?doType=query&gnmkdm=N305005";
     static final String LESSON="/kbcx/xskbcx_cxXsKb.html?gnmkdm=N2151";
+    static final String EXAM="/kwgl/kscx_cxXsksxxIndex.html?doType=query&gnmkdm=N358105";
+    private static final String[] EXAM_FIELDS={"kcmc","kch","kssj","ksrq","ksmc","cdxqmc","xqmc","cdmc","zwh","ksfs","ksbz","bz1"};
 
     static final String ROSTER="/xkcx/xkmdcx_cxXkmdcxIndex.html?doType=query&gnmkdm=N255010";
     private final String userAgent;
@@ -145,6 +147,27 @@ final class Academic {
     }
     JSONArray grades(String student) throws Exception { return grades(null,student); }
 
+    JSONArray exams(int year,int part,String student) throws Exception {
+        checkTerm(year,part);
+        JSONArray exams=new JSONArray();
+        for(int page=1;page<=20;page++){
+            JSONObject result=browser.request(EXAM,"xnm="+year+"&xqm="+part+
+                "&ksmcdmb_id=&kch=&kc=&ksrq=&kkbm_id=&_search=false&queryModel.showCount=100&queryModel.sortOrder=asc&queryModel.currentPage="+page);
+            JSONArray items=result.getJSONArray("items");
+            for(int i=0;i<items.length();i++){
+                JSONObject item=items.getJSONObject(i), exam=new JSONObject();
+                verifyOwner(item,student);
+                for(String key:EXAM_FIELDS){
+                    Object field=item.opt(key);
+                    if(field instanceof String || field instanceof Number) exam.put(key,field);
+                }
+                exams.put(exam);
+            }
+            if(page>=result.optInt("totalPage",items.length()<100?page:page+1)) return exams;
+        }
+        throw new QueryUnavailable("考试安排分页异常，请稍后重试。");
+    }
+
     JSONArray courses(String student) throws Exception {
         int[] term=currentTerm();
         JSONObject record=query(LESSON,"xnm="+term[0]+"&xqm="+term[1]+"&kzlx=ck",null);
@@ -200,8 +223,12 @@ final class Academic {
         return "xnm="+year+"&xqm="+part+"&kzlx=ck";
     }
 
-    private JSONObject lessons(int year,int part,AcademicRecovery session,String student) throws Exception {
+    private static void checkTerm(int year,int part) throws IOException {
         if(year<1980 || year>2100 || !(part==3 || part==12 || part==16)) throw new IOException("学期参数无效");
+    }
+
+    private JSONObject lessons(int year,int part,AcademicRecovery session,String student) throws Exception {
+        checkTerm(year,part);
         return lessonData(query(LESSON,termBody(year,part),session),student);
     }
 

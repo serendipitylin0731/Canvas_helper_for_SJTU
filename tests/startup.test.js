@@ -153,7 +153,7 @@ test('startup retries the teaching portal once after null or a transient error, 
     assert.equal(rounds[0].attempt,rounds[1].attempt);
     assert.equal(app.run("stored('terms',{})['2026-3'].lessons[0].kcmc"),'示例课程');
     assert.equal(app.run('academicActive && !resumingAcademic'),true);
-    assert.deepEqual(app.operations,['state','resumeSSO','ready','resumeAcademic','resumeAcademic']);
+    assert.deepEqual(app.operations,['state','resumeSSO','ready','resumeAcademic','resumeAcademic','exams']);
   }
 });
 
@@ -228,7 +228,7 @@ test('unified startup verifies the campus session before accessing course or tea
   assert.equal(app.frames.at(-1).connected,false);
   app.run("window.incoming('assignment/1/2','')");
   finish();await settle();
-  assert.deepEqual(app.operations,['state','resumeSSO','ready','resumeAcademic']);
+  assert.deepEqual(app.operations,['state','resumeSSO','ready','resumeAcademic','exams']);
   assert.equal(app.frames.at(-1).page,'assignment');
   assert.equal(app.frames.at(-1).connected,true);
   assert.equal(app.run("stored('officialGrades',[])[0].cj"),'90');

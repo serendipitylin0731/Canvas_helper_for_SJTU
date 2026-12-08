@@ -28,7 +28,7 @@
         referrerPolicy:'no-referrer', cache:'no-store', signal:controller.signal,
         method:body?'POST':'GET', headers:{Accept:binary?'*/*':'application/json'}, body});
       if (res.type === 'opaqueredirect') throw failure(source,'unreadable');
-      if (res.status === 401) throw failure(source,'login');
+      if (res.status === 401 || (source==='academic' && (res.status===901 || res.headers.get('sessionstatus')==='timeout'))) throw failure(source,'login');
       if (!res.ok) throw Object.assign(Error(labels[source]+' · HTTP '+res.status),{kind:'unreadable'});
       if (binary) {
         if (Number(res.headers.get('Content-Length')) > 250*1024*1024) throw Error('文件超过 250 MB，请在学校原页下载。');
@@ -131,6 +131,22 @@
     if (!student||row.id!==student||state().academicStatus!=='ready') throw failure('academic','mismatch');
     return row.term;
   }
+  async function exams({year,part},id) {
+    const path='/kwgl/kscx_cxXsksxxIndex.html?doType=query&gnmkdm=N358105', rows=[];
+    for(let page=1;page<=20;page++){
+      const form=new URLSearchParams({xnm:year,xqm:part,ksmcdmb_id:'',kch:'',kc:'',ksrq:'',kkbm_id:'',
+        _search:'false','queryModel.showCount':100,'queryModel.currentPage':page,'queryModel.sortOrder':'asc'});
+      const {data}=await request('academic',teaching+path,form);
+      if(!Array.isArray(data?.items)||data.items.some(row=>!row||typeof row!=='object'))throw failure('academic','invalid');
+      for(const row of data.items){
+        const student=String(row.xh||row.XH||'').trim();
+        if(student&&student!==id)throw failure('academic','mismatch');
+        rows.push(Object.fromEntries(Model.examFields.filter(key=>['string','number'].includes(typeof row[key])).map(key=>[key,row[key]])));
+      }
+      if(data.totalPage!=null?page>=Number(data.totalPage):data.items.length<100)return rows;
+    }
+    throw Error('教务考试安排分页异常');
+  }
   async function canvasRead(op,args) {
     if (op==='api') return api(args);
     if (op==='coursePage') {
@@ -157,9 +173,17 @@
     if (op==='academicSnapshot') return null;
     if (op==='academicSession') return state().academicStatus==='ready';
     if (op==='academicLogin') throw failure('academic',state().academicStatus==='ready'?'login':state().academicStatus);
-    if (['lessons','scores','academicCourses','resumeAcademic'].includes(op)) {
+    if (['lessons','exams','scores','academicCourses','resumeAcademic'].includes(op)) {
       if (state().academicStatus!=='ready') throw failure('academic',state().academicStatus);
       if (op==='lessons') return verifiedTerm(args.year,args.part);
+      if(op==='exams'){
+        await verifiedTerm(args.year,args.part);
+        const rows=await exams(args,student);
+        const {year,part}=termNow();
+        await verifiedTerm(year,part);
+        if(generation!==epoch||owner!==state().user)throw failure('academic','mismatch');
+        return rows;
+      }
       const {year,part}=termNow(), term=await verifiedTerm(year,part);
       let scores;
       try { scores=await grades(op==='academicCourses'); }

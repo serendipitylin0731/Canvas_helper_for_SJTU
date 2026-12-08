@@ -50,6 +50,7 @@ final class AcademicBrowser {
         if(Academic.LESSON.equals(path)){name="课表";field="kbList";}
         else if(Academic.SCORE.equals(path)){name="成绩";field="items";}
         else if(Academic.ROSTER.equals(path)){name="个人选课";field="items";}
+        else if(Academic.EXAM.equals(path)){name="考试安排";field="items";}
         else throw new IOException("教务查询地址无效");
         Read read=new Read(name,path,body,field);
         ui.post(()->{

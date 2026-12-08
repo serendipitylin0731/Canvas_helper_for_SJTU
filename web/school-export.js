@@ -1,11 +1,11 @@
 /* Runs on the signed-in SJTU teaching portal. The only network destination is that portal.
-   Results are filtered to timetable and grade fields and saved to the student's Downloads. */
+   Results are filtered to timetable, exam and grade fields and saved to the student's Downloads. */
 (async function exportSJTURecords() {
   if (location.origin !== 'https://i.sjtu.edu.cn') {
     alert('请先登录上海交通大学教学信息服务网，再在学校页面运行此书签。');
     return;
   }
-  if (!confirm('从当前教务账号导出各学期课表和成绩到本机 JSON 文件？')) return;
+  if (!confirm('从当前教务账号导出各学期课表、考试和成绩到本机 JSON 文件？')) return;
   const note = document.createElement('aside');
   note.textContent = '正在读取教务成绩…';
   Object.assign(note.style, {position:'fixed',top:'12px',left:'12px',padding:'12px',background:'#fff',color:'#222',border:'1px solid #bbb',zIndex:'2147483647'});
@@ -22,6 +22,21 @@
     for(const k of keys)if(typeof row[k]==='string'||typeof row[k]==='number')result[k]=row[k];
     return result;
   };
+  async function exams(year,part,student){
+    const path='/kwgl/kscx_cxXsksxxIndex.html?doType=query&gnmkdm=N358105';
+    const fields='kcmc kch kssj ksrq ksmc cdxqmc xqmc cdmc zwh ksfs ksbz bz1'.split(' '),rows=[];
+    for(let page=1;page<=20;page++){
+      const data=await query(path,{xnm:year,xqm:part,ksmcdmb_id:'',kch:'',kc:'',ksrq:'',kkbm_id:'',
+        _search:'false','queryModel.showCount':100,'queryModel.currentPage':page,'queryModel.sortOrder':'asc'},'items');
+      for(const row of data.items){
+        const owner=String(row.xh||row.XH||'').trim();
+        if(student&&owner&&owner!==student)throw Error('教务账号已切换');
+        rows.push(pick(row,fields));
+      }
+      if(data.totalPage!=null?page>=Number(data.totalPage):data.items.length<100)return rows;
+    }
+    throw Error('教务考试安排分页异常');
+  }
   try {
     const grades = [];
     for (let page=1;page<=200;page++) {
@@ -37,7 +52,7 @@
     const first=prompt('从哪一学年开始导出课表？例如 2023 表示 2023–2024 学年。',initial);
     if (first===null) return;
     if (!/^\d{4}$/.test(first)||Number(first)<1980||Number(first)>last) throw Error('起始学年无效');
-    const terms={}, missing=[];let student='';
+    const terms={}, missing=[], missingExams=[];let student='';
     for(let year=Number(first);year<=last;year++) for(const part of [3,12,16]) {
       note.textContent='正在读取 '+year+'–'+(year+1)+' 学年'+({3:'秋',12:'春',16:'夏'}[part])+'季课表…';
       try {
@@ -49,6 +64,13 @@
       } catch(e) {if(e.message==='教务账号已切换')throw e;missing.push(year+'-'+part);}
     }
     if (!Object.keys(terms).length) throw Error('未能读取课表，请检查教务登录状态');
+    let examCount=0;
+    for(const [key,entry] of Object.entries(terms)){
+      const [year,part]=key.split('-').map(Number);
+      note.textContent='正在读取 '+key+' 学期考试安排…';
+      try{entry.exams=await exams(year,part,student);examCount+=entry.exams.length;}
+      catch(e){if(e.message==='教务账号已切换')throw e;missingExams.push(key);}
+    }
     let courses;
     if(student){
       note.textContent='正在读取个人选课名单…';
@@ -64,9 +86,10 @@
     }
     const blob=new Blob([JSON.stringify({format:'sjtu-canvas-helper-academic-1',exportedAt:new Date().toISOString(),grades,terms,courses})],{type:'application/json'});
     const object=URL.createObjectURL(blob), a=document.createElement('a');
-    a.href=object;a.download='交大教务课表与成绩.json';document.body.append(a);a.click();a.remove();
+    a.href=object;a.download='交大教务数据.json';document.body.append(a);a.click();a.remove();
     setTimeout(()=>URL.revokeObjectURL(object),5000);
-    alert('已导出 '+grades.length+' 条成绩及 '+Object.keys(terms).length+' 个学期课表。请回到 Canvas Helper 导入文件。'+(missing.length?'未获取的学期：'+missing.join('、'):''));
+    alert('已导出 '+grades.length+' 条成绩、'+Object.keys(terms).length+' 个学期课表和 '+examCount+' 条考试安排。请回到 Canvas Helper 导入文件。'+
+      (missing.length?'未获取课表的学期：'+missing.join('、'):'')+(missingExams.length?'未获取考试的学期：'+missingExams.join('、'):''));
   } catch(e) {alert('教务导出失败：'+e.message);}
   finally {note.remove();}
 })()

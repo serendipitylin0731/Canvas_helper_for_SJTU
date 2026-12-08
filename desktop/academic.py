@@ -14,9 +14,11 @@ SITE = "https://i.sjtu.edu.cn"
 GRADE = "/cjcx/cjcx_cxDgXscj.html?doType=query&gnmkdm=N305005"
 LESSON = "/kbcx/xskbcx_cxXsKb.html?gnmkdm=N2151"
 ROSTER = "/xkcx/xkmdcx_cxXkmdcxIndex.html?doType=query&gnmkdm=N255010"
+EXAM = "/kwgl/kscx_cxXsksxxIndex.html?doType=query&gnmkdm=N358105"
 COURSE_KEYS = "kcmc xf xnm xqm kch jxb_id".split()
 GRADE_KEYS = "kcmc cj xf jd xnm xqm xnmmc xqmmc kch jxb_id".split()
 LESSON_KEYS = "kcmc kch xf jxb_id jxbmc xqj jcs jc zcd cdmc xm xqmc".split()
+EXAM_KEYS = "kcmc kch kssj ksrq ksmc cdxqmc xqmc cdmc zwh ksfs ksbz bz1".split()
 
 
 def term():
@@ -35,12 +37,12 @@ def select(rows, keys):
     ]
 
 
-def query(cookie, grade, values, *, timeout=35, roster=False):
+def query(cookie, grade, values, *, timeout=35, roster=False, exam=False):
     if not cookie:
         raise ServiceError(401, "请登录教学信息服务网。")
     with school.call_http(
         school.opener(),
-        SITE + (ROSTER if roster else GRADE if grade else LESSON),
+        SITE + (EXAM if exam else ROSTER if roster else GRADE if grade else LESSON),
         method="POST",
         body=urlencode(values).encode(),
         timeout=timeout,
@@ -59,17 +61,22 @@ def query(cookie, grade, values, *, timeout=35, roster=False):
             raise ServiceError(401, "教务会话已过期，请重新登录。")
         try:
             obj = json.loads(school.limited(response, 8 * 1024 * 1024))
-            if not isinstance(obj.get("items" if grade else "kbList"), list):
+            if not isinstance(obj.get("items" if grade or exam else "kbList"), list):
                 raise ValueError()
         except (OSError, http.client.HTTPException) as err:
             raise ServiceError(502, "教务响应中断，请稍后同步。") from err
         except (ValueError, AttributeError):
+            if exam:
+                raise ServiceError(502, "教务未返回有效的考试安排，请稍后重试。") from None
             raise ServiceError(401, "请完成学校登录后再同步。") from None
         return obj
 
 
 def verify_student(record, expected):
-    info = record.get("xsxx") or {}
+    verify_owner(record.get("xsxx") or {}, expected)
+
+
+def verify_owner(info, expected):
     student = str(info.get("xh") or info.get("XH") or "").strip()
     if student.isdigit() and expected and student not in expected:
         raise ServiceError(
@@ -77,9 +84,13 @@ def verify_student(record, expected):
         )
 
 
-def lessons(cookie, year, part, *, expected=None):
+def validate_term(year, part):
     if type(year) != int or not 1980 <= year <= 2100 or part not in (3, 12, 16):
         raise ServiceError(400, "学期参数无效。")
+
+
+def lessons(cookie, year, part, *, expected=None):
+    validate_term(year, part)
     obj = query(cookie, False, {"xnm": year, "xqm": part, "kzlx": "ck"})
     if expected:
         verify_student(obj, expected)
@@ -87,6 +98,26 @@ def lessons(cookie, year, part, *, expected=None):
         "lessons": select(obj["kbList"], LESSON_KEYS),
         "start": obj.get("xqksrq") or (obj.get("xsxx") or {}).get("xqksrq", ""),
     }
+
+
+def exams(cookie, year, part, *, expected=None):
+    validate_term(year, part)
+    rows = []
+    for page in range(1, 21):
+        data = query(cookie, False, {
+            "xnm": year, "xqm": part, "ksmcdmb_id": "", "kch": "", "kc": "", "ksrq": "",
+            "kkbm_id": "", "_search": "false", "queryModel.showCount": 100,
+            "queryModel.sortOrder": "asc", "queryModel.currentPage": page,
+        }, exam=True)
+        for row in data["items"]:
+            if not isinstance(row, dict):
+                raise ServiceError(502, "教务考试安排格式有误。")
+            verify_owner(row, expected)
+        rows.extend(select(data["items"], EXAM_KEYS))
+        last = data.get("totalPage")
+        if (page >= int(last) if str(last).isdigit() else len(data["items"]) < 100):
+            return rows
+    raise ServiceError(502, "考试安排分页异常，请稍后重试。")
 
 
 def grades(cookie, *, student=None):
@@ -291,4 +322,10 @@ class Academic:
             return grades(cookie, student=student)
         if op == "lessons":
             return lessons(cookie, args.get("year"), args.get("part"))
+        if op == "exams":
+            rows = exams(cookie, args.get("year"), args.get("part"), expected=self.expected_students)
+            with self.lock:
+                if generation != self.epoch:
+                    raise ServiceError(401, "学校账号已更改，请重新登录。")
+            return rows
         return grades(cookie)

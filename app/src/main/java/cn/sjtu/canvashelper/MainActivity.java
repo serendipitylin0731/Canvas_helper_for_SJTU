@@ -35,6 +35,9 @@ public final class MainActivity extends Activity {
     private CampusCalendarSession campusSession;
     private volatile boolean signingOut;
     private boolean visible;
+    private AppUpdate availableUpdate;
+    private boolean checkingUpdate;
+    private AlertDialog updateDialog;
     private final Object accountLock=new Object();
     private final AtomicInteger academicEpoch=new AtomicInteger();
     private String manualAcademicOwner="";
@@ -55,6 +58,7 @@ public final class MainActivity extends Activity {
         initWeb();
         incoming(getIntent());
         ReminderJob.schedule(this);
+        checkForUpdate();
     }
     private void initWeb(){
         verified=false;campusSession.cancel();academicBrowser.close();
@@ -83,7 +87,44 @@ public final class MainActivity extends Activity {
         web.loadUrl("file:///android_asset/index.html");
     }
 
-    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);incoming(i);}
+    @Override protected void onNewIntent(Intent i){
+        super.onNewIntent(i);setIntent(i);incoming(i);
+        if(Intent.ACTION_MAIN.equals(i.getAction()) && i.hasCategory(Intent.CATEGORY_LAUNCHER))checkForUpdate();
+    }
+
+    private void checkForUpdate(){
+        if(checkingUpdate || availableUpdate!=null || updateDialog!=null)return;
+        checkingUpdate=true;
+        io.execute(()->{
+            AppUpdate update=null;
+            try{update=AppUpdate.latest(getPackageManager().getPackageInfo(getPackageName(),0).versionName);}
+            catch(Exception unavailable){/* The app starts normally when the release server is unavailable. */}
+            AppUpdate result=update;
+            runOnUiThread(()->{
+                checkingUpdate=false;
+                if(isFinishing() || isDestroyed())return;
+                availableUpdate=result;
+                offerUpdate();
+            });
+        });
+    }
+
+    private void offerUpdate(){
+        if(!visible || availableUpdate==null || isFinishing() || isDestroyed())return;
+        AppUpdate update=availableUpdate;
+        availableUpdate=null;
+        updateDialog=new AlertDialog.Builder(this)
+            .setTitle("发现新版本 "+update.version)
+            .setMessage("下载新版 Canvas Helper 安装包？")
+            .setNegativeButton("稍后",null)
+            .setPositiveButton("下载更新",(dialog,button)->{
+                try{Toast.makeText(this,update.download(this),Toast.LENGTH_LONG).show();}
+                catch(RuntimeException unavailable){Toast.makeText(this,"无法启动更新下载，请稍后重试",Toast.LENGTH_LONG).show();}
+            })
+            .create();
+        updateDialog.setOnDismissListener(dialog->updateDialog=null);
+        updateDialog.show();
+    }
     private void incoming(Intent i) {
         String action=i.getAction();
         if(Intent.ACTION_SEND.equals(action) || Intent.ACTION_SEND_MULTIPLE.equals(action)){
@@ -403,6 +444,7 @@ public final class MainActivity extends Activity {
                     }
                     case "scores":
                     case "academicCourses":
+                    case "exams":
                     case "lessons":{
                         var p=Vault.prefs(MainActivity.this);
                         if (p.getBoolean("academicNeedsLink",false) || p.getBoolean("academicNeedsSSO",false))
@@ -410,6 +452,7 @@ public final class MainActivity extends Activity {
                         String student=p.getString("canvasStudent","");
                         if(op.equals("scores"))result=academic.grades(student);
                         else if(op.equals("academicCourses"))result=academic.courses(student);
+                        else if(op.equals("exams"))result=academic.exams(a.getInt("year"),a.getInt("part"),student);
                         else result=academic.lessons(a.getInt("year"),a.getInt("part"),student);
                         break;
                     }
@@ -476,7 +519,7 @@ public final class MainActivity extends Activity {
         if(ready)web.evaluateJavascript("window.systemTheme("+Screen.dark(this)+")",null);
     }
     private void pageVisibility(){if(ready && web!=null)web.evaluateJavascript("window.appVisibility && window.appVisibility("+visible+")",null);}
-    @Override protected void onResume(){super.onResume();visible=true;pageVisibility();}
+    @Override protected void onResume(){super.onResume();visible=true;pageVisibility();offerUpdate();}
     @Override protected void onPause(){visible=false;pageVisibility();super.onPause();}
     @Override public void onBackPressed(){if(signIn!=null && signIn.back())return;if(web==null){finish();return;}web.evaluateJavascript("window.back && window.back()",r->{if(!"true".equals(r))finish();});}
     @Override protected void onDestroy(){ready=false;academicBrowser.close();campusSession.cancel();if(signIn!=null){signIn.close();signIn=null;}if(web!=null){web.removeJavascriptInterface("Device");web.destroy();web=null;}io.shutdown();super.onDestroy();}

@@ -3,6 +3,23 @@ const assert=require('node:assert/strict');
 const M=require('../app/src/main/assets/model.js');
 const now=Date.parse('2026-12-01T16:00:00Z'), at=min=>new Date(now+min*60000).toISOString();
 
+test('teaching portal exams follow the official date and time and replace matching calendar copies',()=>{
+  const row={kcmc:'数据结构',kch:'CS0001',kssj:'2026-12-08（１０:００－１２:００）',
+    cdxqmc:'闵行',cdmc:'东上院 302',zwh:'15',ksmc:'期末考试',ksfs:'闭卷',ksbz:'带学生证'};
+  const [exam,pending]=M.examEvents([row,row,{kcmc:'补考',ksrq:'2026-12-09'},{kcmc:'无效',kssj:'2026-02-30(10:00-12:00)'}],'2026-3');
+  assert.deepEqual([exam.date,exam.startMinute,exam.endMinute,exam.room,exam.seat,exam.note],
+    ['2026-12-08',600,720,'闵行 东上院 302','15','带学生证']);
+  assert.equal(M.dayTimeline([exam]).blocks[0].label,'10:00–12:00');
+  assert.equal(pending.time,'时间待定');
+  assert.equal(M.dayTimeline([pending]).other.length,1);
+  const campus=M.campusEvents([
+    {title:'【考试】数据结构',startTime:'2026-12-08 10:00:00',endTime:'2026-12-08 12:00:00'},
+    {title:'考试：数据结构',startTime:'2026-12-08 15:00:00',endTime:'2026-12-08 17:00:00'},
+    {title:'复习数据结构',startTime:'2026-12-08 10:00:00',endTime:'2026-12-08 12:00:00'},
+  ],'2026-12-07','2026-12-13');
+  assert.deepEqual(M.campusExtras(campus,[],{}, {},[exam]).map(e=>e.title),['考试：数据结构','复习数据结构']);
+});
+
 test('deadline transitions at precisely one and three days',()=>{
   for(const [minutes,tone,label] of [[1440,'urgent','剩 24 小时 0 分钟'],[1441,'soon','剩 1 天 1 小时'],[4320,'soon','剩 3 天 0 小时']]){
     assert.deepEqual(M.due(at(minutes),now),{tone,label});

@@ -132,6 +132,26 @@ const Model = (() => {
   }
   const minutes=(time)=>{const m=/^(\d{2}):(\d{2})$/.exec(time||'');return m&&+m[1]<24&&+m[2]<60?+m[1]*60+(+m[2]):null;};
   const clockLabel=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
+  const examFields=['kcmc','kch','kssj','ksrq','ksmc','cdxqmc','xqmc','cdmc','zwh','ksfs','ksbz','bz1'];
+  function examEvents(rows,term){
+    const events=new Map();
+    for(const row of rows){
+      const title=String(row.kcmc||'').trim();
+      const schedule=String(row.kssj||'').normalize('NFKC');
+      const date=(schedule.match(/\b\d{4}-\d\d-\d\d\b/)||String(row.ksrq||'').match(/^\d{4}-\d\d-\d\d\b/))?.[0];
+      if(!title||!date||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)continue;
+      const range=schedule.match(/\b(\d\d:\d\d)\s*[-–—~至]\s*(\d\d:\d\d)\b/);
+      const start=minutes(range?.[1]),end=minutes(range?.[2]),timed=start!=null&&end!=null&&start<end;
+      const campus=String(row.cdxqmc||row.xqmc||'').trim(),room=String(row.cdmc||'').trim();
+      const id='exam/'+JSON.stringify([row.kch||title,row.ksmc||'',date,timed?start:null]);
+      events.set(id,{id,date,title,kind:'exam',source:'教务考试安排',examTerm:term,courseCode:row.kch||'',
+        room:room.startsWith(campus)?room:[campus,room].filter(Boolean).join(' '),
+        seat:String(row.zwh??'').trim(),examName:String(row.ksmc||'').trim(),examMethod:String(row.ksfs||'').trim(),
+        note:String(row.ksbz||row.bz1||'').trim(),startMinute:timed?start:null,endMinute:timed?end:null,
+        time:timed?clockLabel(start)+'–'+clockLabel(end):'时间待定',sort:timed?start:0});
+    }
+    return [...events.values()].sort((a,b)=>a.date.localeCompare(b.date)||a.sort-b.sort||compareNames(a.title,b.title));
+  }
   // Published SJTU bell schedule. Periods 11–13 taught continuously end at 20:20.
   const bell=[null,[480,525],[535,580],[600,645],[655,700],[720,765],[775,820],[840,885],[895,940],[960,1005],[1015,1060],[1080,1125],[1135,1180],[1190,1235]];
   function dayTimeline(events){
@@ -163,15 +183,24 @@ const Model = (() => {
   const courseTag=/^[【\[](课程|课表|上课)[】\]]\s*/u;
   function campusKind(row){
     const labels=[row.calendarName,row.sourceName,row.eventType,row.src].map(courseKey);
-    if(/^[【\[](考试|会议|讲座|活动|预约)[】\]]/.test(row.title||'')||labels.some(t=>/考试|会议|活动|讲座|预约|个人|exam|meeting|appointment/.test(t)))return 'other';
+    if(/^(?:[【\[]考试[】\]]|考试\s*[：:])|考试$/.test(row.title||'')||labels.some(t=>/考试|exam/.test(t)))return 'exam';
+    if(/^[【\[](会议|讲座|活动|预约)[】\]]/.test(row.title||'')||labels.some(t=>/会议|活动|讲座|预约|个人|meeting|appointment/.test(t)))return 'other';
     if(labels.some(t=>/^(?:(?:我的|本学期|本科生?|研究生|教务|教学)?(?:课程表?|课表|课程日历|课程日程|课程安排|教学安排|上课)|course|class|timetable)$/.test(t))||courseTag.test(row.title||''))return 'course';
     return '';
   }
   // A term with a downloaded timetable (even an empty one) can settle cancellations and moved lessons.
   // Older cached calendar rows only carry a title and time. Match those conservatively.
-  function campusExtras(rows,lessons,terms,anchors){
+  function campusExtras(rows,lessons,terms,anchors,exams=[]){
     const days=new Map();
     return rows.filter(event=>{
+      const kind=event.kind==='exam'?event.kind:campusKind(event);
+      if(kind==='exam'){
+        const title=courseKey(event.title).replace(/^(?:\[考试\]|【考试】|考试:)|考试$/g,'');
+        const duplicate=exams.some(e=>e.date===event.date&&e.startMinute===event.startMinute&&
+          ((event.courseCode&&courseKey(event.courseCode)===courseKey(e.courseCode))||title===courseKey(e.title)));
+        if(duplicate)return false;
+        return true;
+      }
       if(event.kind==='other')return true;
       if(!days.has(event.date)){
         const keys=termsForDates(event.date,false,terms,anchors,lessons);
@@ -336,6 +365,6 @@ const Model = (() => {
       title:row.assignment.name||row.title||'控制面板事项',due:row.assignment.due_at||row.due_at||row.assignment.lock_at||row.lock_at||null}))
       .sort((a,b)=>(Date.parse(a.due)||Infinity)-(Date.parse(b.due)||Infinity)||compareNames(a.title,b.title));
   }
-  return {semesterGrades,dayTimeline,minutes,clockLabel,campusEvents,campusExtras,dateKey,add,monday,weekday,starts,termKey,termName,weeks,due,hoursMinutes,eventsForWeek,termsForDates,distinct,courseFolder,todoRows,dateFmt,assignmentScore,scoreTone,assignmentListPath,assignmentStatus,submissionStatus,deadline,compareNames,byName};
+  return {semesterGrades,dayTimeline,minutes,clockLabel,examFields,examEvents,campusEvents,campusExtras,dateKey,add,monday,weekday,starts,termKey,termName,weeks,due,hoursMinutes,eventsForWeek,termsForDates,distinct,courseFolder,todoRows,dateFmt,assignmentScore,scoreTone,assignmentListPath,assignmentStatus,submissionStatus,deadline,compareNames,byName};
 })();
 if(typeof module!=='undefined')module.exports=Model;

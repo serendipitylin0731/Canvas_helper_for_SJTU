@@ -166,6 +166,8 @@ button.agenda-week-head { border-inline-end: 1px solid var(--line); }
 .toast-import { color: inherit; font: inherit; margin-inline-start: .7rem; padding: .35rem; text-decoration: underline; text-underline-offset: .2em; }
 .agenda-course { --event-accent: var(--accent); --event-bg: var(--accent-bg); }
 .agenda-general { --event-accent: var(--agenda-blue); --event-bg: var(--agenda-blue-bg); }
+.agenda-exam { --event-accent: #704397; --event-bg: #f2eafa; }
+.dark .agenda-exam { --event-accent: #d4a8f0; --event-bg: #38264b; }
 .agenda-legend { display: flex; gap: 1rem; align-items: center; margin: .6rem 0; color: var(--secondary); font-size: .75rem; }
 .agenda-legend span::before { content: ""; display: inline-block; width: .6rem; height: .6rem; margin-inline-end: .3rem; border-radius: 2px; background: var(--event-accent); }
 .agenda-card { text-align: start; color: var(--ink); background: var(--event-bg); border-radius: 4px; font-size: .8125rem; }

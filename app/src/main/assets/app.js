@@ -19,6 +19,7 @@ let filePreload={seen:new Set(),queue:[]};
 let courseRequest=0;
 let pageReaders=[],academicViews=[];
 let campusForeground=null,campusReads=new Map();
+const examReads=new Map();
 let scheduleRevision=0,gradeRevision=0;
 let restoring=false, signingIn=false, loginError='';
 let loginPoll;
@@ -550,11 +551,11 @@ async function forgetAccount(){
   if(signingIn||restoring||pendingBrowserCheck)throw Error('正在检查学校连接，请稍候');
   if(syncing)throw Error('正在同步，请稍候');
   const title='退出当前账号？';
-  if(!await ask(title,'将清除本机的登录信息、课程对话、教务课表和成绩。','确认退出'))return;
+  if(!await ask(title,'将清除本机的登录信息、课程对话和教务数据。','确认退出'))return;
   const user=state.user;resetAcademic();await call('logout');
   rememberSignOut(true);
   if(user)assistant?.clearUser(user);
-  for(const k of ['terms','anchors','scheduleAt','officialGrades','gradeCourses','gradesAt','syncErrors','campusWeeks','campusLinked','personalEvents'])localStorage.removeItem('u'+user+k);
+  for(const k of ['terms','anchors','scheduleAt','schoolExams','officialGrades','gradeCourses','gradesAt','syncErrors','campusWeeks','campusLinked','personalEvents'])localStorage.removeItem('u'+user+k);
   cache.clear();courses=[];sharedFiles=[];loginError='';apply({...await call('state'),connected:false,user:''});root('home');
 }
 const courseQuery='include[]=term&include[]=teachers&include[]=total_scores';
@@ -1045,11 +1046,12 @@ function agendaCard(event,time){
   const card=button('',()=>go('lesson',{event}),'agenda-card');
   card.dataset.lesson=lessonIdentity(event);
   const course=Array.isArray(event.periods)||event.kind==='course';
-  card.classList.add(course?'agenda-course':'agenda-general');
-  card.title=[course?'课程':'普通日程',event.title,event.date,time,event.room,event.teacher].filter(Boolean).join('，');
+  const exam=event.kind==='exam';
+  card.classList.add(exam?'agenda-exam':course?'agenda-course':'agenda-general');
+  card.title=[exam?'考试':course?'课程':'普通日程',event.title,event.date,time,event.room,event.seat&&'座位 '+event.seat,event.teacher].filter(Boolean).join('，');
   card.setAttribute('aria-label',card.title);
   card.append(el('strong','',event.title),el('span','event-time',time));
-  if(event.room||event.teacher)card.append(el('small','event-place',[event.room,event.teacher].filter(Boolean).join(' · ')));
+  if(event.room||event.seat||event.teacher)card.append(el('small','event-place',[event.room,event.seat&&'座位 '+event.seat,event.teacher].filter(Boolean).join(' · ')));
   return card;
 }
 function timeline(host,date,week,events,selectDay){
@@ -1060,7 +1062,9 @@ function timeline(host,date,week,events,selectDay){
   });
   if(events.length){
     const key=el('div','agenda-legend');
-    key.append(el('span','agenda-course','课程'),el('span','agenda-general','普通日程'));host.append(key);
+    key.append(el('span','agenda-course','课程'));
+    if(events.some(event=>event.kind==='exam'))key.append(el('span','agenda-exam','考试'));
+    key.append(el('span','agenda-general','普通日程'));host.append(key);
   }
   const view=el('div','agenda-scroll'),grid=el('div','agenda-grid');
   view.tabIndex=0;view.setAttribute('role','region');view.setAttribute('aria-label',week?'一周日程时间线':'当日时间线');
@@ -1319,8 +1323,9 @@ function lessonSection(host,date,week,schedulePage=false,selectDay){
     const terms=stored('terms',{}),anchors=stored('anchors',{});
     const local=M.eventsForWeek(terms,anchors,date);
     const first=M.monday(date),last=M.add(first,6);
-    const campus=M.campusExtras(stored('campusWeeks',{})[first]||[],local,terms,anchors);
-    const extras=[...personalEvents(),...campus];
+    const exams=[...new Map(Object.values(stored('schoolExams',{})).flat().map(event=>[event.id,event])).values()];
+    const campus=M.campusExtras(stored('campusWeeks',{})[first]||[],local,terms,anchors,exams);
+    const extras=[...personalEvents(),...exams,...campus];
     const all=[...local,...remote,...extras].filter(x=>week?(x.date>=first&&x.date<=last):x.date===date).sort((a,b)=>a.date.localeCompare(b.date)||a.sort-b.sort);
     if(!all.length && schedulePage){
       const linked=stored('scheduleAt','');
@@ -1357,10 +1362,20 @@ function lessonSection(host,date,week,schedulePage=false,selectDay){
     const active=()=>ticket===version&&epoch===portalEpoch&&revision===scheduleRevision&&!syncing;
     readSchoolTerms(missing,active).then(()=>{if(ticket===version)paint();}).catch(()=>{});
   }
+  if(!resumingAcademic&&(academicActive||stored('scheduleAt',''))){
+    const cached=stored('schoolExams',{}),epoch=portalEpoch;
+    const keys=M.termsForDates(date,week,cachedTerms,stored('anchors',{})).filter(key=>!cached[key]);
+    const active=()=>ticket===version&&epoch===portalEpoch&&!syncing;
+    if(keys.length)readSchoolExams(keys,active).catch(()=>{}).then(()=>{if(active())paint();});
+  }
   schoolReader(async(active,live)=>{
     const keys=M.termsForDates(date,week,stored('terms',{}),stored('anchors',{}));
-    await readSchoolTerms(keys,active,live);
-    return active()&&paint();
+    const results=await Promise.allSettled([readSchoolTerms(keys,active,live),readSchoolExams(keys,active,live)]);
+    if(!active())return false;
+    const changed=paint(),failed=results.filter(result=>result.status==='rejected');
+    const failure=failed.find(result=>schoolLoginRequired(result.reason))||failed[0];
+    if(failure)throw failure.reason;
+    return changed;
   });
 }
 
@@ -1371,7 +1386,9 @@ function lessonPage(r){
     heading(host,e.title,e.source||e.term);
     const box=el('div','box');host.append(box);
     const teachingTimes=e.periods?.length?M.dayTimeline([e]).blocks.map(b=>b.label).join('、'):'';
-    for(const [k,v] of [['日期',e.date+(e.adjusted?'（校历调课）':'')],['时间',teachingTimes||e.time],['节次',teachingTimes?e.time:''],['地点',e.room||'未提供'],['授课教师',e.teacher||(e.source?'':'未提供')],['教学班',e.section],['教学周',e.weeks]]){
+    for(const [k,v] of [['日期',e.date+(e.adjusted?'（校历调课）':'')],['时间',teachingTimes||e.time],['节次',teachingTimes?e.time:''],
+      [e.kind==='exam'?'考场':'地点',e.room||'未提供'],['座位号',e.seat],['考试名称',e.examName],['考试方式',e.examMethod],['备注',e.note],
+      ['授课教师',e.teacher||(e.source?'':'未提供')],['教学班',e.section],['教学周',e.weeks]]){
       if(!v)continue;const row=el('div','row-field');row.append(el('span','sub',k),el('strong','',v));box.append(row);
     }
     const c=courses.find(c=>c.id===e.course)||courses.find(c=>(c.name===e.title || (e.section && c.course_code===e.section)) && (!e.term||M.termName(M.termKey(c.term?.name))===e.term));
@@ -1395,6 +1412,14 @@ function lessonPage(r){
     },'text-btn'));return;
   }
   if(original.source==='交我办日程')return;
+  if(original.examTerm){
+    main.append(button('打开教学信息服务网',()=>openWeb('https://i.sjtu.edu.cn/kwgl/kscx_cxXsksxxIndex.html?gnmkdm=N358105','考试信息查询'),'text-btn'));
+    schoolReader(async(active,live)=>{
+      await readSchoolExams([original.examTerm],active,live);
+      return active()&&present(stored('schoolExams',{})[original.examTerm]||[]);
+    });
+    return;
+  }
   if(original.source){
     pageReaders.push(async(store,active)=>{
       const events=await calendarWeek(original.date,store);
@@ -1437,7 +1462,7 @@ function schoolReader(read,kind='schedule'){
     try{
       if(state.platform==='web'&&state.authMode!=='localWindow'&&await call('academicImportOnly')){
         if(!active())return false;
-        store.imports.set(kind==='grades'?'教务成绩':'教务课表',async()=>{
+        store.imports.set(kind==='grades'?'教务成绩':'教务课表与考试',async()=>{
           if(!active()||!await call('academicLogin',{kind})||!active())return;
           const changed=await read(active,false);
           if(active())toast(changed?'更新完成':'已经是最新版');
@@ -1477,6 +1502,25 @@ async function readSchoolTerms(keys,active,live=true){
     save('terms',{...stored('terms',{}),...updates});save('scheduleAt',new Date().toISOString());
   }
 }
+async function readSchoolExams(keys,active,live=true){
+  const epoch=portalEpoch;
+  const results=await Promise.allSettled(keys.map(async key=>{
+    const [year,part]=key.split('-').map(Number),requestKey=JSON.stringify([epoch,state.user,key,live]);
+    let request=examReads.get(requestKey);
+    if(!request){
+      request=call('exams',{year,part,live}).finally(()=>examReads.delete(requestKey));
+      examReads.set(requestKey,request);
+    }
+    let rows;
+    try{rows=await request;}
+    catch(error){if(!live&&/请先导入教务数据|导出文件未包含该学期/.test(error.message))return;throw error;}
+    if(!active())return;
+    if(!Array.isArray(rows))throw Error('考试安排数据不完整');
+    save('schoolExams',{...stored('schoolExams',{}),[key]:M.examEvents(rows,key)});
+  }));
+  const failed=results.find(result=>result.status==='rejected');
+  if(failed)throw failed.reason;
+}
 function academicChanged(){
   if(!state.connected&&!state.browserDirect&&!academicViews.length)render();
   else{academicViews.forEach(paint=>paint());paintSync();}
@@ -1507,6 +1551,13 @@ async function restoreAcademic(retry=true){
     }
     if(gradesBefore===gradeRevision && Array.isArray(result.grades)){
       save('officialGrades',result.grades);save('gradesAt',now);academicActive=true;
+    }
+    if(Array.isArray(result.term?.exams)){
+      save('schoolExams',{...stored('schoolExams',{}),[key]:M.examEvents(result.term.exams,key)});
+    }else if(academicActive&&/^\d{4}-(3|12|16)$/.test(key)){
+      readSchoolExams([key],active).then(()=>{
+        if(active()&&['home','schedule'].includes(current().page))academicChanged();
+      }).catch(()=>{});
     }
   }catch(e){/* The manual school sign-in remains available when silent restoration fails. */}
   finally{
