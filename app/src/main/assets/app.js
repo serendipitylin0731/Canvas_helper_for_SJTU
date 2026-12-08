@@ -1042,6 +1042,12 @@ async function calendarWeek(date,store=cache){
   return events;
 }
 function lessonIdentity(e){return JSON.stringify([e.id,e.course,e.url,e.section,e.code,e.term,e.weeks,e.adjusted]);}
+function agendaCardText(card,event,time){
+  card.append(el('strong','',event.title),el('span','event-time',time));
+  if(event.room)card.append(el('small','event-place',event.room));
+  if(event.teacher)card.append(el('small','event-teacher',event.teacher));
+  if(event.seat)card.append(el('small','event-seat','座位 '+event.seat));
+}
 function agendaCard(event,time){
   const card=button('',()=>go('lesson',{event}),'agenda-card');
   card.dataset.lesson=lessonIdentity(event);
@@ -1050,14 +1056,32 @@ function agendaCard(event,time){
   card.classList.add(exam?'agenda-exam':course?'agenda-course':'agenda-general');
   card.title=[exam?'考试':course?'课程':'普通日程',event.title,event.date,time,event.room,event.seat&&'座位 '+event.seat,event.teacher].filter(Boolean).join('，');
   card.setAttribute('aria-label',card.title);
-  card.append(el('strong','',event.title),el('span','event-time',time));
-  if(event.room||event.seat||event.teacher)card.append(el('small','event-place',[event.room,event.seat&&'座位 '+event.seat,event.teacher].filter(Boolean).join(' · ')));
+  agendaCardText(card,event,time);
   return card;
+}
+function agendaCardMinutes(events){
+  if(!events.length)return new Map();
+  // Measure at the narrowest lane so wrapped text fits even when events overlap.
+  const measure=el('div','agenda-scroll agenda-measure'),hour=el('div','agenda-measure-hour');
+  measure.setAttribute('aria-hidden','true');
+  measure.append(hour);
+  const cards=events.map(event=>{
+    const card=el('div','agenda-card day-event');
+    agendaCardText(card,event,'00:00–00:00');
+    measure.append(card);
+    return card;
+  });
+  document.body.append(measure);
+  const hourHeight=hour.getBoundingClientRect().height;
+  const minutes=new Map(events.map((event,i)=>[event,Math.ceil(cards[i].getBoundingClientRect().height*60/hourHeight)]));
+  measure.remove();
+  return minutes;
 }
 function timeline(host,date,week,events,selectDay){
   const first=week?M.monday(date):date;
+  const cardMinutes=agendaCardMinutes(events.filter(e=>e.periods?.length||Number.isFinite(e.startMinute)));
   const days=Array.from({length:week?7:1},(_,i)=>{
-    const key=M.add(first,i),day=M.dayTimeline(events.filter(e=>e.date===key));
+    const key=M.add(first,i),day=M.dayTimeline(events.filter(e=>e.date===key),cardMinutes);
     return {...day,key,lanes:day.blocks.reduce((n,b)=>Math.max(n,b.columns),1)};
   });
   if(events.length){
@@ -1069,7 +1093,7 @@ function timeline(host,date,week,events,selectDay){
   const view=el('div','agenda-scroll'),grid=el('div','agenda-grid');
   view.tabIndex=0;view.setAttribute('role','region');view.setAttribute('aria-label',week?'一周日程时间线':'当日时间线');
   grid.style.gridTemplateColumns='var(--clock-gutter) '+days.map(d=>'minmax(0,'+d.lanes+'fr)').join(' ');
-  grid.style.minWidth='calc(var(--clock-gutter) + '+(days.reduce((n,d)=>n+d.lanes,0)*6.25)+'rem)';
+  grid.style.minWidth='calc(var(--clock-gutter) + '+days.reduce((n,d)=>n+d.lanes,0)+' * var(--agenda-lane-width))';
   if(week){
     grid.append(el('div','agenda-gutter agenda-week-head','时间'));
     for(const day of days){
@@ -1100,8 +1124,6 @@ function timeline(host,date,week,events,selectDay){
     for(const b of day.blocks){
       const card=agendaCard(b.event,b.label),duration=b.displayEnd-b.displayStart;
       card.classList.add('day-event');
-      if(duration<38)card.classList.add('compact-event');
-      else if(duration<55)card.classList.add('two-line-event');
       card.style.top=(b.displayStart-360)/1020*100+'%';card.style.height=duration/1020*100+'%';
       card.style.left=b.column/b.columns*100+'%';card.style.width=100/b.columns+'%';
       // The accent line marks the exact interval even for one-minute appointments.

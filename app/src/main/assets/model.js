@@ -154,7 +154,7 @@ const Model = (() => {
   }
   // Published SJTU bell schedule. Periods 11–13 taught continuously end at 20:20.
   const bell=[null,[480,525],[535,580],[600,645],[655,700],[720,765],[775,820],[840,885],[895,940],[960,1005],[1015,1060],[1080,1125],[1135,1180],[1190,1235]];
-  function dayTimeline(events){
+  function dayTimeline(events,cardMinutes){
     const blocks=[],other=[];
     for(const event of events){
       let ranges=event.periods?.map(({first,last})=>[bell[first]?.[0],first===11&&last===13?1220:bell[last]?.[1]])||[];
@@ -163,8 +163,9 @@ const Model = (() => {
       for(const [a,b] of ranges){
         const start=Math.max(360,a),end=Math.min(1380,b);
         if(!(end>start))continue;
-        // Reserve one readable text line for short events. Keep the actual interval for the time label and marker.
-        const displayEnd=Math.min(1380,Math.max(end,start+20)),displayStart=Math.min(start,displayEnd-20);
+        // Reserve room for the text while keeping the real interval for the card's marker.
+        const minimum=Math.min(1020,Math.max(20,cardMinutes?.get(event)||0));
+        const displayEnd=Math.min(1380,Math.max(end,start+minimum)),displayStart=Math.min(start,displayEnd-minimum);
         const label=!event.periods?.length&&!(event.endMinute>event.startMinute)?clockLabel(a):clockLabel(a)+'–'+clockLabel(b);
         blocks.push({event,start,end,displayStart,displayEnd,label});
       }

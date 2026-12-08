@@ -105,6 +105,16 @@ test('short appointments keep exact time and separate labels at the bottom of th
   ]);
 });
 
+test('extra room for wrapped cards affects lanes without changing real event times',()=>{
+  const lesson={title:'窄栏里的多行课程',periods:[{first:1,last:1}]};
+  const meeting={title:'相邻日程',startMinute:535,endMinute:550};
+  const sizes=new Map([[lesson,90],[meeting,45]]);
+  const {blocks}=M.dayTimeline([lesson,meeting],sizes);
+  assert.deepEqual(blocks.map(b=>[b.label,b.start,b.end,b.displayEnd-b.displayStart,b.column,b.columns]),[
+    ['08:00–08:45',480,525,90,0,2],['08:55–09:10',535,550,45,1,2]
+  ]);
+});
+
 test('assignment grades use earned points followed by possible points',()=>{
   const format=(score,possible,grade,grading_type)=>M.assignmentScore({points_possible:possible,grading_type,submission:{score,grade}});
   assert.equal(format(96,100,'A','letter_grade'),'96/100');

@@ -135,6 +135,7 @@ body:not(.chat-only)::before {
 .agenda-scroll {
   --clock-gutter: 3.5rem;
   --hour-height: 3.75rem;
+  --agenda-lane-width: 6.25rem;
   max-width: 100%;
   overflow-x: auto;
   margin-block: 12px;
@@ -171,6 +172,8 @@ button.agenda-week-head { border-inline-end: 1px solid var(--line); }
 .agenda-legend { display: flex; gap: 1rem; align-items: center; margin: .6rem 0; color: var(--secondary); font-size: .75rem; }
 .agenda-legend span::before { content: ""; display: inline-block; width: .6rem; height: .6rem; margin-inline-end: .3rem; border-radius: 2px; background: var(--event-accent); }
 .agenda-card { text-align: start; color: var(--ink); background: var(--event-bg); border-radius: 4px; font-size: .8125rem; }
+.agenda-card :is(strong, small) { min-width: 0; overflow-wrap: anywhere; }
+.agenda-card small { color: var(--secondary); font-size: .75rem; }
 .agenda-other .agenda-card { border-inline-start: 3px solid var(--event-accent); display: grid; gap: 2px; padding: 5px; }
 .agenda-clock, .day-tracks { height: calc(17 * var(--hour-height)); margin-block-start: .65rem; }
 .day-hour, .event-time {
@@ -201,7 +204,7 @@ button.agenda-week-head { border-inline-end: 1px solid var(--line); }
   justify-content: center;
   gap: 1px;
   overflow: hidden;
-  padding: 0 .3rem 0 .45rem;
+  padding: .2rem .3rem .2rem .45rem;
   box-shadow: inset 0 0 0 1px var(--surface);
   line-height: 1.2;
 }
@@ -215,12 +218,19 @@ button.agenda-week-head { border-inline-end: 1px solid var(--line); }
   min-height: 1px;
   background: var(--event-accent);
 }
-.day-event strong, .day-event .event-place { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .event-time { font-size: .75rem; color: var(--ink); }
-.event-place { color: var(--secondary); font-size: .6875rem; }
-.compact-event { flex-direction: row; justify-content: start; align-items: center; gap: .25rem; }
-.compact-event .event-time { order: -1; flex: none; }
-.compact-event .event-place, .two-line-event .event-place { display: none; }
+.agenda-measure {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  visibility: hidden;
+  pointer-events: none;
+  width: calc(var(--agenda-lane-width) - 1px);
+  margin: 0;
+  border: 0;
+}
+.agenda-measure-hour { height: var(--hour-height); }
+.agenda-measure .day-event { position: static; }
 
 
 .task > .score{float:right;font:650 15px/1.5 system-ui;margin-left:10px}
