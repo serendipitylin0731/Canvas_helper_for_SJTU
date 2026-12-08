@@ -2,7 +2,7 @@
 
 面向上海交通大学学生的 Android、网页和 Windows 客户端。首页汇总交大 Canvas 控制面板待办与今日日程，底部可以切换课程、本周日程和成绩。支持 Android 8.0 及以上版本，建议使用已更新的 Android System WebView。
 
-[Windows 最新版](https://github.com/serendipitylin0731/Canvas_helper_for_SJTU/releases/latest) · [Android APK](https://github.com/serendipitylin0731/Canvas_helper_for_SJTU/releases/download/v1.5.16/Canvas-Helper-1.5.16.apk) · [交大 Canvas](https://oc.sjtu.edu.cn/) · [教学信息服务网](https://i.sjtu.edu.cn/)
+[Windows 最新版](https://github.com/serendipitylin0731/Canvas_helper_for_SJTU/releases/download/v1.5.16/Canvas-Helper-1.5.16-Windows-x64.exe) · [Android APK](https://github.com/serendipitylin0731/Canvas_helper_for_SJTU/releases/download/v1.5.17/Canvas-Helper-1.5.17.apk) · [交大 Canvas](https://oc.sjtu.edu.cn/) · [教学信息服务网](https://i.sjtu.edu.cn/)
 
 ## 选择平台
 

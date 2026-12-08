@@ -20,7 +20,7 @@ final class Academic {
     static final String SCORE="/cjcx/cjcx_cxDgXscj.html?doType=query&gnmkdm=N305005";
     static final String LESSON="/kbcx/xskbcx_cxXsKb.html?gnmkdm=N2151";
     static final String EXAM="/kwgl/kscx_cxXsksxxIndex.html?doType=query&gnmkdm=N358105";
-    private static final String[] EXAM_FIELDS={"kcmc","kch","kssj","ksrq","ksmc","cdxqmc","xqmc","cdmc","zwh","ksfs","ksbz","bz1"};
+    static final String[] EXAM_FIELDS={"kcmc","kch","kssj","ksrq","ksmc","cdxqmc","xqmc","cdmc","zwh","ksfs","ksbz","bz1"};
 
     static final String ROSTER="/xkcx/xkmdcx_cxXkmdcxIndex.html?doType=query&gnmkdm=N255010";
     private final String userAgent;

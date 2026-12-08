@@ -1,5 +1,5 @@
 // Called only in a document on the official teaching portal.
-(function queryAcademic(slot, path, body, field) {
+(function queryAcademic(slot, path, body, field, fields) {
   if (location.origin !== 'https://i.sjtu.edu.cn') return false;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 14000);
@@ -35,7 +35,7 @@
       return {data:{kbList:data.kbList.map(row=>select(row,keys)),
         xsxx:select(data.xsxx,[...owner,'xqksrq']),xqksrq:data.xqksrq}};
     }
-    const keys = [...owner,'kcmc','kch','xf','jxb_id','xnm','xqm','xnmmc','xqmmc','cj','jd'];
+    const keys = [...owner,...(fields || ['kcmc','kch','xf','jxb_id','xnm','xqm','xnmmc','xqmmc','cj','jd'])];
     return {data:{items:data.items.map(row=>select(row,keys)),totalPage:data.totalPage}};
   };
   run().then(value => {window[slot] = value;}, error => {

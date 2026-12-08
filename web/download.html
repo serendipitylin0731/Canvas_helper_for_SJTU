@@ -12,14 +12,14 @@
   <link rel="stylesheet" href="/web/download.css">
   <link rel="stylesheet" href="/web/intro/features.css">
   <script src="/web/download.js" defer></script>
-  <script src="/web/intro/demos.js?v=2" defer></script>
+  <script src="/web/intro/demos.js?v=3" defer></script>
 </head>
 <body>
   <header class="mast">
     <div class="mast-inner">
       <a class="wordmark" href="#overview" aria-label="Canvas Helper 首页"><img src="/web/mark.svg" width="36" height="36" alt=""><span>Canvas Helper</span></a>
       <div class="mast-end">
-        <span class="edition" aria-label="当前版本 {{windows-version}}">v{{windows-version}}</span>
+        <span class="edition" aria-label="当前 Android 版本 {{android-version}}">v{{android-version}}</span>
         <a class="mast-download" href="#download">下载客户端</a>
       </div>
     </div>
@@ -51,7 +51,7 @@
         <figure class="product-stage">
           <div class="product-surface">
             <span class="orbit orbit-one" aria-hidden="true"></span><span class="orbit orbit-two" aria-hidden="true"></span>
-            <div class="screen-stack" id="screen-demo">
+            <div class="screen-stack" id="screen-demo" data-gif-gallery>
               <a class="desktop-screen" href="/web/intro/hero.webp" target="_blank" rel="noopener" aria-label="放大查看桌面界面（新标签页）">
                 <span class="screen-content">
                   <img src="/web/intro/hero.webp" data-animated-src="/web/intro/overview-desktop.gif" width="1080" height="700" fetchpriority="high" alt="桌面端从数据结构待办打开示例作业，查看要求与截止时间">
@@ -66,9 +66,6 @@
           </div>
           <figcaption class="demo-toolbar">
             <span class="demo-caption">示例数据 · 点击画面放大</span>
-            <button class="demo-toggle" data-demo-toggle aria-controls="screen-demo" type="button" hidden>
-              <span data-demo-action>播放动图</span>
-            </button>
           </figcaption>
         </figure>
       </div>

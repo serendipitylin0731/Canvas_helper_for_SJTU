@@ -7,9 +7,11 @@ import android.os.Looper;
 import android.view.View;
 import android.webkit.*;
 import android.widget.FrameLayout;
+import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -47,12 +49,16 @@ final class AcademicBrowser {
 
     JSONObject request(String path,String body,BooleanSupplier reconnect) throws Exception {
         String name,field;
+        String fields="null";
         if(Academic.LESSON.equals(path)){name="课表";field="kbList";}
         else if(Academic.SCORE.equals(path)){name="成绩";field="items";}
         else if(Academic.ROSTER.equals(path)){name="个人选课";field="items";}
-        else if(Academic.EXAM.equals(path)){name="考试安排";field="items";}
+        else if(Academic.EXAM.equals(path)){
+            name="考试安排";field="items";
+            fields=new JSONArray(Arrays.asList(Academic.EXAM_FIELDS)).toString();
+        }
         else throw new IOException("教务查询地址无效");
-        Read read=new Read(name,path,body,field);
+        Read read=new Read(name,path,body,field,fields);
         ui.post(()->{
             try {
                 if(read.result.isDone())return;
@@ -166,11 +172,13 @@ final class AcademicBrowser {
     }
 
     private final class Read {
-        final String name,path,body,field;
+        final String name,path,body,field,fields;
         final String slot=JSONObject.quote("__canvasHelper"+UUID.randomUUID().toString());
         final CompletableFuture<JSONObject> result=new CompletableFuture<>();
         volatile boolean started;
-        Read(String name,String path,String body,String field){this.name=name;this.path=path;this.body=body;this.field=field;}
+        Read(String name,String path,String body,String field,String fields){
+            this.name=name;this.path=path;this.body=body;this.field=field;this.fields=fields;
+        }
         void fail(String reason){result.completeExceptionally(new Academic.QueryUnavailable("教务"+name+"查询失败（"+reason+"）。"));}
         boolean current(WebView page){
             return !result.isDone() && page!=null && page==(visiblePage==null?background:visiblePage.get()) && official(page.getUrl());
@@ -178,7 +186,7 @@ final class AcademicBrowser {
         void start(WebView page){
             if(!current(page)){result.completeExceptionally(new Academic.LoginRequired());return;}
             started=true;
-            String args=slot+","+JSONObject.quote(path)+","+JSONObject.quote(body)+","+JSONObject.quote(field);
+            String args=slot+","+JSONObject.quote(path)+","+JSONObject.quote(body)+","+JSONObject.quote(field)+","+fields;
             page.evaluateJavascript(script+"("+args+")",ok->{
                 if("true".equals(ok))poll(page);
                 else fail("学校页面尚未就绪");

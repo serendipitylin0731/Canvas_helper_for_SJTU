@@ -5,7 +5,9 @@
 
   for (const slide of document.querySelectorAll('[data-demo]')) {
     const toggle = slide.querySelector('[data-demo-toggle]');
-    const figure = document.getElementById(toggle.getAttribute('aria-controls'));
+    const figure = toggle ? document.getElementById(toggle.getAttribute('aria-controls')) :
+      slide.querySelector('[data-gif-gallery]');
+    if (!figure) continue;
     const caption = slide.querySelector('[data-demo-captions]');
     const steps = caption ? caption.dataset.demoCaptions.split('|') : [];
     const staticCaption = caption?.textContent;
@@ -24,10 +26,10 @@
     let timer;
 
     function updateButton() {
+      if (!toggle) return;
       toggle.dataset.playing = String(!paused);
       toggle.querySelector('[data-demo-action]').textContent =
-        images.length ? (paused ? '播放动图' : '停止动图') :
-          paused ? (started ? '继续演示' : '播放演示') : '暂停演示';
+        paused ? (started ? '继续演示' : '播放演示') : '暂停演示';
     }
 
     function displayStep() {
@@ -62,7 +64,7 @@
       if (steps.length) displayStep();
     }
 
-    toggle.addEventListener('click', () => {
+    toggle?.addEventListener('click', () => {
       paused = !paused;
       updateButton();
       reconcile();
@@ -90,7 +92,7 @@
     });
 
     updateButton();
-    toggle.hidden = false;
+    if (toggle) toggle.hidden = false;
     reconcile();
   }
 })();
