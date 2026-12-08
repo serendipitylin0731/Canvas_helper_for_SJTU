@@ -25,7 +25,7 @@ def package():
         )
         files.extend(
             p for p in (web / "intro").glob("*")
-            if p.suffix in {".webp", ".woff2", ".css", ".js", ".mp4"} or p.name == "DMSans-OFL.txt"
+            if p.suffix in {".webp", ".woff2", ".css", ".js", ".gif"} or p.name == "DMSans-OFL.txt"
         )
         files.extend((web / "vendor").glob("*.zip"))
         files.extend(

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f8f7f3">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#191a18">
   <meta name="description" content="认识 Canvas Helper，一个面向上海交通大学学生的学习工作台。查看课程、作业、教务日程与课程 AI，下载 Windows 和 Android 客户端。">
@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="/web/download.css">
   <link rel="stylesheet" href="/web/intro/features.css">
   <script src="/web/download.js" defer></script>
-  <script src="/web/intro/demos.js" defer></script>
+  <script src="/web/intro/demos.js?v=2" defer></script>
 </head>
 <body>
   <header class="mast">
@@ -54,14 +54,12 @@
             <div class="screen-stack" id="screen-demo">
               <a class="desktop-screen" href="/web/intro/hero.webp" target="_blank" rel="noopener" aria-label="放大查看桌面界面（新标签页）">
                 <span class="screen-content">
-                  <img src="/web/intro/hero.webp" width="1080" height="700" fetchpriority="high" alt="桌面端从数据结构待办打开示例作业，查看要求与截止时间">
-                  <video data-src="/web/intro/overview-desktop.mp4" muted playsinline loop preload="none" aria-hidden="true" tabindex="-1"></video>
+                  <img src="/web/intro/hero.webp" data-animated-src="/web/intro/overview-desktop.gif" width="1080" height="700" fetchpriority="high" alt="桌面端从数据结构待办打开示例作业，查看要求与截止时间">
                 </span>
               </a>
               <a class="phone-screen" href="/web/intro/hero-mobile.webp" target="_blank" rel="noopener" aria-label="放大查看手机界面（新标签页）">
                 <span class="screen-content">
-                  <img src="/web/intro/hero-mobile.webp" width="390" height="740" fetchpriority="high" alt="手机端从今日日程打开示例课程，查看地点与授课教师">
-                  <video data-src="/web/intro/overview-mobile.mp4" muted playsinline loop preload="none" aria-hidden="true" tabindex="-1"></video>
+                  <img src="/web/intro/hero-mobile.webp" data-animated-src="/web/intro/overview-mobile.gif" width="390" height="740" fetchpriority="high" alt="手机端从今日日程打开示例课程，查看地点与授课教师">
                 </span>
               </a>
             </div>
@@ -69,7 +67,7 @@
           <figcaption class="demo-toolbar">
             <span class="demo-caption">示例数据 · 点击画面放大</span>
             <button class="demo-toggle" data-demo-toggle aria-controls="screen-demo" type="button" hidden>
-              <span data-demo-action>播放演示</span>
+              <span data-demo-action>播放动图</span>
             </button>
           </figcaption>
         </figure>

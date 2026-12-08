@@ -200,6 +200,9 @@ class ServerTests(unittest.TestCase):
             self.assertIn(b'href="#download"', body)
             self.assertIn(b'href="https://serendipitylin0731.github.io/"', body)
             self.assertIn(b'mailto:serendipity_lin@sjtu.edu.cn', body)
+            for device in ("desktop", "mobile"):
+                self.assertIn(f'data-animated-src="/web/intro/overview-{device}.gif"'.encode(), body)
+            self.assertNotIn(b"<video", body)
             self.assertNotIn("Set-Cookie", headers)
         for path, mime in (("/web/download.js", "text/javascript"), ("/web/intro/demos.js", "text/javascript"),
                            ("/web/download.css", "text/css"),
@@ -214,29 +217,29 @@ class ServerTests(unittest.TestCase):
                 self.assertEqual(status, 200)
                 self.assertEqual(body, b"")
                 self.assertEqual(int(headers["Content-Length"]), len(content))
-        for path in ("/app.js", "/api/device/state", "/web/bridge.js", "/web/intro/unknown.webp", "/web/intro/unknown.mp4"):
+        for path in ("/app.js", "/api/device/state", "/web/bridge.js", "/web/intro/unknown.webp", "/web/intro/unknown.gif"):
             self.assertEqual(self.request("GET", path)[0], 404, path)
         self.assertEqual(self.request("POST", "/web/download.js")[0], 404)
         self.assertFalse(self.app.sessions)
 
-    def test_downloads_page_videos_support_anonymous_byte_ranges(self):
+    def test_downloads_page_serves_animated_gifs_with_anonymous_byte_ranges(self):
         self.app.downloads_only = True
         for device in ("desktop", "mobile"):
-            path = f"/web/intro/overview-{device}.mp4"
+            path = f"/web/intro/overview-{device}.gif"
             with self.subTest(path=path):
                 status, headers, content = self.request("GET", path)
                 self.assertEqual(status, 200)
-                self.assertEqual(headers["Content-Type"], "video/mp4")
+                self.assertEqual(headers["Content-Type"], "image/gif")
                 self.assertEqual(headers["Accept-Ranges"], "bytes")
-                self.assertEqual(content[4:8], b"ftyp")
+                self.assertEqual(content[:6], b"GIF89a")
                 self.assertNotIn("Set-Cookie", headers)
                 size = len(content)
                 for method in ("GET", "HEAD"):
-                    status, headers, part = self.request(method, path, headers={"Range": "bytes=4-7"})
+                    status, headers, part = self.request(method, path, headers={"Range": "bytes=0-5"})
                     self.assertEqual(status, 206)
-                    self.assertEqual(headers["Content-Range"], f"bytes 4-7/{size}")
-                    self.assertEqual(headers["Content-Length"], "4")
-                    self.assertEqual(part, content[4:8] if method == "GET" else b"")
+                    self.assertEqual(headers["Content-Range"], f"bytes 0-5/{size}")
+                    self.assertEqual(headers["Content-Length"], "6")
+                    self.assertEqual(part, b"GIF89a" if method == "GET" else b"")
                     self.assertNotIn("Set-Cookie", headers)
                 self.assertEqual(self.request("GET", path, headers={"Range": "bytes=-8"})[2], content[-8:])
                 status, headers, part = self.request("GET", path, headers={"Range": f"bytes={size}-"})

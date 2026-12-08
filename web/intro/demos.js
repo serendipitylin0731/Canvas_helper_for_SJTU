@@ -9,8 +9,12 @@
     const caption = slide.querySelector('[data-demo-captions]');
     const steps = caption ? caption.dataset.demoCaptions.split('|') : [];
     const staticCaption = caption?.textContent;
-    const videos = Array.from(figure.querySelectorAll('video[data-src]'));
-    if (videos.length && !videos[0].canPlayType('video/mp4')) continue;
+    const images = Array.from(figure.querySelectorAll('img[data-animated-src]'), image => ({
+      image,
+      poster: image.getAttribute('src'),
+      animation: image.dataset.animatedSrc,
+      link: image.closest('a'),
+    }));
 
     let paused = motion.matches;
     let inView = !('IntersectionObserver' in window);
@@ -18,12 +22,12 @@
     let started = false;
     let step = 0;
     let timer;
-    let playbackAttempt = 0;
 
     function updateButton() {
       toggle.dataset.playing = String(!paused);
       toggle.querySelector('[data-demo-action]').textContent =
-        paused ? (started ? '继续演示' : '播放演示') : '暂停演示';
+        images.length ? (paused ? '播放动图' : '停止动图') :
+          paused ? (started ? '继续演示' : '播放演示') : '暂停演示';
     }
 
     function displayStep() {
@@ -35,49 +39,27 @@
       }, step === steps.length - 1 ? 2100 : 1400);
     }
 
-    function usePoster(video) {
-      video.removeAttribute('data-present');
-      video.closest('a').href = video.parentElement.querySelector('img').src;
+    function setImage({image, link}, source) {
+      image.src = source;
+      link.href = source;
     }
 
-    for (const video of videos) {
-      video.addEventListener('playing', () => {
-        if (!running) return;
-        video.closest('a').href = video.currentSrc;
+    for (const picture of images) {
+      picture.image.addEventListener('error', () => {
+        if (picture.image.getAttribute('src') === picture.animation) setImage(picture, picture.poster);
       });
-      video.addEventListener('error', () => usePoster(video));
     }
 
     function reconcile() {
       const play = !paused && inView && !document.hidden && slide.classList.contains('is-active');
       if (running === play) return;
       running = play;
-      const attempt = ++playbackAttempt;
       window.clearTimeout(timer);
-      if (!play) {
-        for (const video of videos) video.pause();
-        return;
-      }
+      for (const picture of images) setImage(picture, play ? picture.animation : picture.poster);
+      if (!play) return;
 
       started = true;
       if (steps.length) displayStep();
-      if (!videos.length) return;
-      const attempts = videos.map(video => {
-        video.muted = true;
-        if (!video.poster) video.poster = video.parentElement.querySelector('img').src;
-        video.dataset.present = '';
-        if (!video.hasAttribute('src') || video.error) video.src = video.dataset.src;
-        return video.play();
-      });
-      // Browsers may require a tap even for silent, inline playback.
-      Promise.allSettled(attempts).then(results => {
-        if (attempt !== playbackAttempt || results.some(result => result.status === 'fulfilled')) return;
-        started = false;
-        paused = true;
-        for (const video of videos) usePoster(video);
-        updateButton();
-        reconcile();
-      });
     }
 
     toggle.addEventListener('click', () => {
@@ -102,10 +84,6 @@
         step = 0;
         delete slide.dataset.demoStep;
         if (caption) caption.textContent = staticCaption;
-        for (const video of videos) {
-          usePoster(video);
-          if (video.readyState) video.currentTime = 0;
-        }
       }
       updateButton();
       reconcile();

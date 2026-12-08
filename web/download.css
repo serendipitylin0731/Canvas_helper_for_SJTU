@@ -157,8 +157,6 @@ h1 i, .endstop { color: var(--accent-text); font-style: normal; }
 .screen-content { position: relative; display: block; overflow: hidden; }
 .desktop-screen .screen-content { border-radius: 5px; }
 .phone-screen .screen-content { border-radius: clamp(5px,1vw,17px); }
-.screen-content video { position: absolute; inset: 0; width: 100%; height: 100%; visibility: hidden; pointer-events: none; }
-.screen-content video[data-present] { visibility: visible; }
 .demo-figure { min-width: 0; }
 .demo-toolbar {
   display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px;

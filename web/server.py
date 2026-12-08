@@ -32,8 +32,8 @@ DOWNLOAD_FILES = {
     "mark.svg",
     "intro/hero.webp",
     "intro/hero-mobile.webp",
-    "intro/overview-desktop.mp4",
-    "intro/overview-mobile.mp4",
+    "intro/overview-desktop.gif",
+    "intro/overview-mobile.gif",
     "intro/demos.js",
     "intro/features.css",
     "intro/brand.woff2",
@@ -313,9 +313,9 @@ class Handler(BaseHTTPRequestHandler):
             raise ServiceError(404, "页面不存在。")
         if not target.is_file():
             raise ServiceError(404, "文件不存在。")
-        if target.suffix == ".mp4":
+        if target.suffix in (".gif", ".mp4"):
             with target.open("rb") as file:
-                send_ranged_file(self, file, "video/mp4")
+                send_ranged_file(self, file, "image/gif" if target.suffix == ".gif" else "video/mp4")
             return
         if path == "/office/index.html":
             school.write_asset(self, target.read_bytes(), "text/html; charset=utf-8", policy=school.OFFICE_POLICY)
