@@ -1,6 +1,10 @@
 package cn.sjtu.canvashelper;
 
 import java.io.IOException;
+import java.net.CookieManager;
+import java.net.CookiePolicy;
+import java.net.HttpCookie;
+import java.net.URI;
 import java.net.URL;
 import java.net.URLDecoder;
 import java.net.HttpURLConnection;
@@ -45,6 +49,24 @@ final class CanvasSession {
             connection.setRequestProperty("Origin",SITE);
             connection.setRequestProperty("Referer",SITE+"/");
         }
+    }
+
+    static CookieManager browserCookieJar(String header) {
+        CookieManager jar=new CookieManager(null,CookiePolicy.ACCEPT_ORIGINAL_SERVER);
+        URI origin=URI.create(SITE+"/");
+        for(String pair:header.split(";")){
+            int separator=pair.indexOf('=');
+            if(separator<=0)continue;
+            HttpCookie cookie;
+            try{cookie=new HttpCookie(pair.substring(0,separator).trim(),pair.substring(separator+1).trim());}
+            catch(IllegalArgumentException invalid){continue;}
+            cookie.setVersion(0);
+            cookie.setDomain(origin.getHost());
+            cookie.setPath("/");
+            cookie.setSecure(true);
+            jar.getCookieStore().add(origin,cookie);
+        }
+        return jar;
     }
 
     static String json(String text) {

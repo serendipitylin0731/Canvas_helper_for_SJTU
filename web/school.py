@@ -33,6 +33,10 @@ class SchoolError(ValueError):
     pass
 
 
+class RecordingAuthorizationExpired(SchoolError):
+    pass
+
+
 class NoRedirect(net.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -268,8 +272,9 @@ class Canvas:
 
 
 class LaunchForm(HTMLParser):
-    def __init__(self):
+    def __init__(self, address):
         super().__init__()
+        self.address = address
         self.action = None
         self.inputs = []
         self.active = False
@@ -277,9 +282,16 @@ class LaunchForm(HTMLParser):
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
         if tag == "form":
-            self.active = not self.action and a.get("method", "").lower() == "post" and bool(a.get("action"))
-            if self.active:
-                self.action = a["action"]
+            self.active = False
+            if not self.action and a.get("method", "").lower() == "post" and a.get("action"):
+                try:
+                    destination = url.urljoin(self.address, a["action"])
+                    p = https_url(destination, {"v.sjtu.edu.cn"})
+                except ValueError:
+                    return
+                if p.path.startswith("/jy-lti-adapter/"):
+                    self.action = destination
+                    self.active = True
         if self.active and tag == "input" and a.get("name"):
             self.inputs.append((a["name"], a.get("value", "")))
 
@@ -303,35 +315,49 @@ class Recording:
 
     def authorize(self, address):
         https_url(address, {"oc.sjtu.edu.cn"})
+        canvas_client = opener(http.cookiejar.CookieJar())
         body = None
         for _ in range(14):
-            p = https_url(address, {"oc.sjtu.edu.cn", "v.sjtu.edu.cn"})
+            p = https_url(address, {"oc.sjtu.edu.cn", "v.sjtu.edu.cn", "jaccount.sjtu.edu.cn"})
+            if p.hostname == "jaccount.sjtu.edu.cn" or (p.hostname == "oc.sjtu.edu.cn" and p.path.startswith("/login")):
+                raise SchoolError("Canvas 录播入口需要重新登录 jAccount")
             if p.hostname == "v.sjtu.edu.cn" and p.fragment.startswith("/lms/launch?"):
                 token = url.parse_qs(p.fragment.split("?", 1)[1]).get("jwt_token")
                 if token:
                     return token[0]
             source = getattr(self, "canvas", None)
-            headers = source.headers() if source and getattr(source,"cookie","") and p.hostname == "oc.sjtu.edu.cn" else {}
-            with call_http(self.client, address, method="POST" if body else "GET", body=body, headers=headers) as resp:
+            on_canvas = p.hostname == "oc.sjtu.edu.cn"
+            headers = {"Accept": "text/html, application/xhtml+xml"}
+            if on_canvas and source and getattr(source, "cookie", ""):
+                headers["Cookie"] = source.headers()["Cookie"]
+            client = canvas_client if on_canvas else self.client
+            with call_http(client, address, method="POST" if body is not None else "GET", body=body, headers=headers) as resp:
+                if "Cookie" in headers:
+                    source.receive_session(headers, resp)
                 if resp.status in (301,302,303,307,308):
                     address = url.urljoin(address, resp.headers["Location"])
-                    if resp.status not in (307, 308):
+                    if resp.status not in (307, 308) or url.urlsplit(address).hostname != p.hostname:
                         body = None
                     continue
-                check(resp)
-                form = LaunchForm()
+                if resp.status == 401 and on_canvas:
+                    raise SchoolError("Canvas 录播入口需要重新登录 jAccount（HTTP 401）")
+                if not 200 <= resp.status < 300:
+                    stage = "Canvas 录播入口" if on_canvas else "录播平台授权"
+                    raise SchoolError(f"{stage}请求失败（HTTP {resp.status}）")
+                form = LaunchForm(address)
                 form.feed(limited(resp, 1_000_000).decode("utf8", "replace"))
             if not form.action:
                 break
-            address = url.urljoin(address, form.action)
-            p = https_url(address, {"v.sjtu.edu.cn"})
-            if not p.path.startswith("/jy-lti-adapter/"):
-                raise SchoolError("录播授权地址无效")
+            address = form.action
             body = url.urlencode(form.inputs).encode()
         raise SchoolError("学校未返回录播授权")
 
     def data(self, path):
         with call_http(self.client, SERVICE + path, headers={"jwt-token": self.jwt, "Accept": "application/json"}) as resp:
+            if resp.status == 401:
+                raise RecordingAuthorizationExpired("录播平台授权已过期，请刷新课堂视频（HTTP 401）")
+            if not 200 <= resp.status < 300:
+                raise SchoolError(f"录播平台查询失败（HTTP {resp.status}）")
             result = read_json(resp)
         if not result.get("ok") or not isinstance(result.get("data"), dict):
             raise SchoolError("录播资源未开放或授权已过期")
@@ -474,17 +500,29 @@ def handle(handler, session, op, args):
         key = (course, tool)
         owner = canvas.credential
         recording = session.recordings.get(key)
-        fresh = recording and time.monotonic()-recording.created < 600
-        if not fresh or op == "recordings":
-            recording = Recording(canvas, course, tool)
-            lessons = recording.lessons()
+        reuse = op == "playRecording" and recording and time.monotonic()-recording.created < 600
+
+        def refresh_recording():
+            loaded = Recording(canvas, course, tool)
+            lessons = loaded.lessons()
             with session.lock:
                 if (session.canvas_cookie or session.token) != owner:
                     raise SchoolError("账号已切换")
-                session.recordings[key] = recording
+                session.recordings[key] = loaded
+            return loaded, lessons
+
+        if not reuse:
+            recording, lessons = refresh_recording()
             if op == "recordings":
                 return lessons
-        tracks, download = recording.tracks(identifier(args["recording"]))
+        rid = identifier(args["recording"])
+        try:
+            tracks, download = recording.tracks(rid)
+        except RecordingAuthorizationExpired:
+            if not reuse:
+                raise
+            recording, _ = refresh_recording()
+            tracks, download = recording.tracks(rid)
         with session.lock:
             if (session.canvas_cookie or session.token) != owner:
                 raise SchoolError("账号已切换")

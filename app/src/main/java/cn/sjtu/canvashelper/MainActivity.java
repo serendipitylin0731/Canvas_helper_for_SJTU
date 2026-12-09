@@ -378,13 +378,7 @@ public final class MainActivity extends Activity {
                     }
                     case "playRecording":{
                         long c=id(a,"course");
-                        Recordings session=recordings.get(c);
-                        if(session==null || !session.fresh()){
-                            session=new Recordings(Canvas.account(MainActivity.this),c,id(a,"tool"));
-                            session.list();
-                            recordings.put(c,session);
-                        }
-                        JSONObject media=session.tracks(id(a,"recording"));
+                        JSONObject media=recordingMedia(c,id(a,"tool"),id(a,"recording"));
                         Intent player=new Intent(MainActivity.this,RecordingPlayerActivity.class)
                             .putExtra("media",media.toString()).putExtra("title",a.optString("title","课堂录播"))
                             .putExtra("course",c).putExtra("courseName",a.optString("courseName"));
@@ -478,6 +472,19 @@ public final class MainActivity extends Activity {
                 reply(call,result,null);
             }catch(Exception e){reply(call,null,e);}
         });}
+    }
+    private JSONObject recordingMedia(long course,long tool,long recording) throws Exception {
+        Canvas canvas=Canvas.account(this);
+        Recordings session=recordings.get(course);
+        if(session!=null && session.fresh(canvas,tool)){
+            try{return session.tracks(recording);}
+            catch(Recordings.AuthorizationExpired expired){recordings.remove(course,session);}
+        }
+        session=new Recordings(canvas,course,tool);
+        session.list();
+        JSONObject media=session.tracks(recording);
+        recordings.put(course,session);
+        return media;
     }
     private void setRemind(boolean on){Vault.prefs(this).edit().putBoolean("remind",on).apply();ReminderJob.schedule(this);}
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grants){

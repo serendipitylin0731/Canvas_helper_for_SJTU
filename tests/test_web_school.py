@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from email.message import Message
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from web import school
 
@@ -74,6 +74,50 @@ class SchoolBridgeTest(unittest.TestCase):
         with patch.object(records,"data",return_value={"courVodOpen":1,"vodDownloadEnable":0,"courseVodViewList":[{"viewNum":1,"url":"https://live.sjtu.edu.cn/board.mp4"},{"viewNum":5,"url":"https://live.sjtu.edu.cn/screen.mp4"}]}):
             tracks,download=records.tracks(1)
             self.assertEqual([t["label"] for t in tracks],["讲台／黑板","电脑画面"]);self.assertFalse(download)
+
+    def test_browser_recording_launch_uses_the_canvas_cookie_and_only_the_lti_form(self):
+        canvas = school.Canvas(cookie="_normandy_session=initial")
+        browser_launch = school.CANVAS + "/courses/2/external_tools/4"
+        official_form = Reply()
+        official_form.write(
+            b'<form action="/search" method="post"><input name="unrelated"></form>'
+            b'<form method="POST" action="https://v.sjtu.edu.cn/jy-lti-adapter/launch">'
+            b'<input name="resource_link_id" value="fixture"></form>'
+        )
+        official_form.seek(0)
+        responses = [
+            official_form,
+            Reply(code=302, headers={"Location": school.VIDEO + "/#/lms/launch?jwt_token=fixture"}),
+            Reply({"ok": True, "data": {"canvasRecord": {"teachingClassId": 7}}}),
+        ]
+        with patch.object(canvas, "get") as api, patch.object(school, "call_http", side_effect=responses) as http:
+            recording = school.Recording(canvas, 2, 4)
+        api.assert_not_called()
+        self.assertEqual(recording.teaching, 7)
+        launch, form, context = http.call_args_list
+        self.assertEqual(launch.args[1], browser_launch)
+        self.assertEqual(launch.kwargs["headers"]["Cookie"], "_normandy_session=initial")
+        self.assertNotIn("X-Requested-With", launch.kwargs["headers"])
+        self.assertNotIn("Cookie", form.kwargs["headers"])
+        self.assertEqual(form.kwargs["body"], b"resource_link_id=fixture")
+        self.assertEqual(context.kwargs["headers"]["jwt-token"], "fixture")
+
+    def test_recording_playback_renews_a_cached_expired_authorization_once(self):
+        session = school.SchoolSession()
+        session.canvas_cookie = "_normandy_session=owner"
+        session.connected = True
+        tracks = [{"url": school.VIDEO + "/play.mp4", "label": "电脑画面"}]
+        expired = Mock(created=school.time.monotonic())
+        expired.tracks.side_effect = school.RecordingAuthorizationExpired()
+        session.recordings[(2, 4)] = expired
+        with patch.object(school, "Recording") as factory:
+            refreshed = factory.return_value
+            refreshed.tracks.return_value = tracks, False
+            result = school.handle(None, session, "playRecording", {"course": 2, "tool": 4, "recording": 1})
+            factory.assert_called_once()
+            expired.tracks.assert_called_once_with(1)
+            refreshed.tracks.assert_called_once_with(1)
+            self.assertTrue(result["tracks"][0]["url"].startswith("/api/media/"))
 
     def test_sequential_pdf_range_requests_reuse_ticket_only_within_account(self):
         session = school.SchoolSession()

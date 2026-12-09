@@ -44,6 +44,13 @@ final class Canvas {
 
     static synchronized void forgetSession() { lastCookie=lastUser=null; }
 
+    java.net.CookieManager recordingCookies() throws IOException {
+        if(cookie==null || cookie.isEmpty())throw new IOException("请先用 jAccount 登录 Canvas");
+        return CanvasSession.browserCookieJar(cookie);
+    }
+
+    boolean sameBrowserSession(Canvas other) { return cookie!=null && cookie.equals(other.cookie); }
+
     static boolean canvas(URL u) { return CanvasSession.origin(u); }
 
     static HttpURLConnection open(URL u) throws Exception {

@@ -7,7 +7,7 @@ import sys
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
-VERSION = "1.5.18"
+VERSION = "1.5.19"
 
 
 def main():

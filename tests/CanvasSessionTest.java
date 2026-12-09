@@ -2,6 +2,9 @@ package cn.sjtu.canvashelper;
 
 import java.io.IOException;
 import java.net.HttpURLConnection;
+import java.net.URI;
+import java.util.List;
+import java.util.Map;
 import java.net.URL;
 
 public final class CanvasSessionTest {
@@ -41,5 +44,13 @@ public final class CanvasSessionTest {
         check(CanvasSession.schoolPage(CanvasSession.ENTRY));
         check(CanvasSession.schoolPage("https://jaccount.sjtu.edu.cn/jaccount/jalogin"));
         check(!CanvasSession.schoolPage("https://jaccount.sjtu.edu.cn.evil.example/login"));
+        var jar=CanvasSession.browserCookieJar(COOKIE);
+        URI launch=URI.create(CanvasSession.SITE+"/courses/1/external_tools/2");
+        check(jar.get(launch,Map.of()).get("Cookie").contains("_normandy_session=fake"));
+        jar.put(launch,Map.of("Set-Cookie",List.of("_normandy_session=rotated; Path=/; Secure")));
+        var issued=jar.get(launch,Map.of()).get("Cookie");
+        check(issued.contains("_normandy_session=rotated")&&!issued.contains("_normandy_session=fake"));
+        var foreign=jar.get(URI.create("https://v.sjtu.edu.cn/jy-lti-adapter/launch"),Map.of()).get("Cookie");
+        check(foreign==null||foreign.isEmpty());
     }
 }
