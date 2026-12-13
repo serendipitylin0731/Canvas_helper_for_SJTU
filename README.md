@@ -2,7 +2,7 @@
 
 面向上海交通大学学生的 Android、网页和 Windows 客户端。首页汇总交大 Canvas 控制面板待办与今日日程，底部可以切换课程、本周日程和成绩。支持 Android 8.0 及以上版本，建议使用已更新的 Android System WebView。
 
-[Windows 最新版](https://github.com/serendipitylin0731/Canvas_helper_for_SJTU/releases/download/v1.5.19/Canvas-Helper-1.5.19-Windows-x64.exe) · [Android APK](https://github.com/serendipitylin0731/Canvas_helper_for_SJTU/releases/download/v1.5.19/Canvas-Helper-1.5.19.apk) · [交大 Canvas](https://oc.sjtu.edu.cn/) · [教学信息服务网](https://i.sjtu.edu.cn/)
+[Windows 最新版](https://github.com/serendipitylin0731/Canvas_helper_for_SJTU/releases/download/v1.5.19/Canvas-Helper-1.5.19-Windows-x64.exe) · [Android APK](https://github.com/serendipitylin0731/Canvas_helper_for_SJTU/releases/download/v1.5.20/Canvas-Helper-1.5.20.apk) · [交大 Canvas](https://oc.sjtu.edu.cn/) · [教学信息服务网](https://i.sjtu.edu.cn/)
 
 ## 选择平台
 
@@ -41,7 +41,7 @@ Windows 也可使用 `py -3 -m web.server`。默认地址为 `http://127.0.0.1:8
 ## 首次使用
 
 1. 打开应用时先检查当前登录环境。已登录且授权有效时直接进入首页；未登录时，安卓和桌面版打开学校官方 jAccount 窗口，网页版点击「用 jAccount 登录」即打开学校认证，完成后回到应用。完成一次统一认证后，Canvas 和教学信息服务网分别建立自己的会话。启动时会在后台连接教务，首次未成功会自动再试一次，两轮期间首页仍可使用。密码和二次验证始终在学校页面完成。安卓使用本 App 的学校登录窗口，Windows 使用本应用的 WebView2 配置。手机上其他 App 或桌面其他浏览器里的登录资料由系统隔离。主动退出后，下一次启动会等待你再次选择登录。[交大统一认证](https://developer.sjtu.edu.cn/auth/jaccount.html)
-2. 如需作业提醒，登录后在设置中打开「截止提醒」，并允许系统通知。App 在截止前 24 小时和 1 小时两个时段检查未提交作业，同一截止时间的同一时段只提醒一次。Android 大约每 30 分钟安排一次联网检查，省电模式和网络状态会影响送达时间。
+2. 如需作业提醒，登录后在设置中打开「截止提醒」，并允许系统通知。安卓会把已同步的未提交作业交给系统，在剩余 24 小时和 1 小时时提醒。可在应用设置里开启「允许准时提醒」，让系统在锁屏时按时间触发。联网后台任务以 15 分钟为间隔请求作业数据，发现截止时间提前到提醒范围内时立即通知。联网检查会受系统调度、网络和学校登录状态影响。
 3. 在首页或日程页点「刷新」，即可核对教务排课、交我办日程和 Canvas 数据。已有登录可直接同步；登录过期时会打开学校的 jAccount 页面。可通过学校网页或交我办完成登录。如果首次连接中断或 20 秒内未显示登录内容，App 会切换到教务登录页。也可以随时点「改用教务登录页」，在学校页面选择「通过 jAccount 登录」。返回后，客户端在刚登录的学校网页中查询课表或成绩，确认成功后自动返回。查询失败时可看到具体接口和错误，也可点「检查登录」。各学期排课按日期合并，正式成绩可在「成绩」页单独同步。
 
 ## 日常操作

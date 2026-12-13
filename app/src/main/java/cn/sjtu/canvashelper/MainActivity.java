@@ -184,7 +184,8 @@ public final class MainActivity extends Activity {
             .put("connected",verified && saved).put("hasSaved",saved)
             .put("user",p.getString("user",""))
             .put("theme",p.getString("theme","system")).put("dark",Screen.dark(this))
-            .put("remind",p.getBoolean("remind",false)).put("notifications",getSystemService(NotificationManager.class).areNotificationsEnabled());
+            .put("remind",p.getBoolean("remind",false)).put("notifications",getSystemService(NotificationManager.class).areNotificationsEnabled())
+            .put("exactReminders",DeadlineReminders.exact(this));
     }
     private void schoolSignIn(WebView owner, int call, boolean interactive) {
         if(owner!=web || isDestroyed())return;
@@ -361,6 +362,19 @@ public final class MainActivity extends Activity {
                         }
                         setRemind(on);result=state();break;
                     }
+                    case "reminderAlarmStatus":result=DeadlineReminders.exact(MainActivity.this);break;
+                    case "reminderAlarmSettings":{
+                        if(Build.VERSION.SDK_INT>=31 && !DeadlineReminders.exact(MainActivity.this)){
+                            Intent settings=new Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                Uri.fromParts("package",getPackageName(),null));
+                            runOnUiThread(()->{
+                                try{startActivity(settings);reply(call,true,null);}
+                                catch(ActivityNotFoundException unavailable){reply(call,null,new IOException("请在系统的「闹钟和提醒」设置中允许准时提醒"));}
+                            });
+                            return;
+                        }
+                        result=true;break;
+                    }
                     case "file":{
                         Canvas api=Canvas.account(MainActivity.this);
                         JSONObject f=api.object("files/"+id(a,"id"));
@@ -463,7 +477,9 @@ public final class MainActivity extends Activity {
                             List<Canvas.Pick> items;
                             synchronized(picked){items=new ArrayList<>(picked.values());}
                             if(items.isEmpty())throw new IOException("请先选择文件");
-                            result=Canvas.account(MainActivity.this).submit(id(a,"course"),id(a,"assignment"),items,getContentResolver());
+                            long course=id(a,"course"),assignment=id(a,"assignment");
+                            result=Canvas.account(MainActivity.this).submit(course,assignment,items,getContentResolver());
+                            DeadlineReminders.submitted(MainActivity.this,course,assignment);
                             for(Canvas.Pick p:items)picked.remove(p.uri);
                         }finally{submitting.set(false);}break;
                     }
@@ -526,7 +542,7 @@ public final class MainActivity extends Activity {
         if(ready)web.evaluateJavascript("window.systemTheme("+Screen.dark(this)+")",null);
     }
     private void pageVisibility(){if(ready && web!=null)web.evaluateJavascript("window.appVisibility && window.appVisibility("+visible+")",null);}
-    @Override protected void onResume(){super.onResume();visible=true;pageVisibility();offerUpdate();}
+    @Override protected void onResume(){super.onResume();visible=true;DeadlineReminders.rearm(this);pageVisibility();offerUpdate();}
     @Override protected void onPause(){visible=false;pageVisibility();super.onPause();}
     @Override public void onBackPressed(){if(signIn!=null && signIn.back())return;if(web==null){finish();return;}web.evaluateJavascript("window.back && window.back()",r->{if(!"true".equals(r))finish();});}
     @Override protected void onDestroy(){ready=false;academicBrowser.close();campusSession.cancel();if(signIn!=null){signIn.close();signIn=null;}if(web!=null){web.removeJavascriptInterface("Device");web.destroy();web=null;}io.shutdown();super.onDestroy();}

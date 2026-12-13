@@ -136,7 +136,16 @@ function updateMotion(){
   if(activityVisible&&!document.hidden)campusForeground?.();
 }
 setInterval(()=>{if(activityVisible&&!document.hidden)campusForeground?.();},60000);
-window.appVisibility=visible=>{activityVisible=visible;updateMotion();};
+window.appVisibility=visible=>{
+  activityVisible=visible;updateMotion();
+  const route=current();
+  if(visible&&state.platform==='android'&&state.remind&&route.page==='settings'){
+    call('reminderAlarmStatus').then(exact=>{
+      if(current()!==route||exact===state.exactReminders)return;
+      state.exactReminders=exact;render();
+    }).catch(()=>{});
+  }
+};
 document.addEventListener('visibilitychange',updateMotion);
 if(document.hidden)updateMotion();
 function go(page,props={}){stack.push({page,...props});render();}
@@ -1794,6 +1803,12 @@ function settings(){
   const sw=button('',async()=>{
     apply(await call('remind',{on:!state.remind}));render();if(!state.notifications)toast('请在系统设置中允许 Canvas Helper 发送通知');
   },'switch');sw.setAttribute('role','switch');sw.setAttribute('aria-label','截止提醒');sw.setAttribute('aria-checked',String(state.remind));sw.append(el('span'));line.append(txt,sw);if(state.connected)box.append(line);
+  if(state.connected&&state.platform==='android'&&state.remind&&state.exactReminders===false){
+    const exact=el('div','row-field');
+    exact.append(el('small','','允许系统在锁屏时按提醒时间触发通知'),
+      button('允许准时提醒',()=>call('reminderAlarmSettings'),'text-btn'));
+    box.append(exact);
+  }
   window.DesktopWindow?.settings(box);
   if(!state.browserDirect){section(main,'课程 AI 助教');window.CourseAssistant?.settings(main,call);}
   if(state.user){section(main,'账号');main.append(button('退出并清除本机数据',forgetAccount));}
